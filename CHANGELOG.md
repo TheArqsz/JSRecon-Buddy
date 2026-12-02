@@ -1,3 +1,10 @@
+## [1.20.7](https://github.com/TheArqsz/JSRecon-Buddy/compare/v1.20.6...v1.20.7) (2026-12-02)
+
+
+### Bug Fixes
+
+* **scanner:** capture method-based DOM XSS sinks ([2503c95](https://github.com/TheArqsz/JSRecon-Buddy/commit/2503c956cc01f21a305f0452546ef8c329ebb776))
+
 ## [1.20.6](https://github.com/TheArqsz/JSRecon-Buddy/compare/v1.20.5...v1.20.6) (2026-10-20)
 
 

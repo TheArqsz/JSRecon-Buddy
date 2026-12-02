@@ -1,5 +1,6 @@
 import { beforeEach, jest } from '@jest/globals';
 import * as utils from '../../src/utils/overlayUtils.js';
+import { getPatterns } from '../../src/utils/patterns.js';
 
 global.chrome = browser;
 
@@ -466,6 +467,22 @@ describe('processScriptsAsync', () => {
     const { results } = await utils.processScriptsAsync(scripts, mockPatterns, mockDependencies);
     expect(results.Subdomains.has('api.example.com')).toBe(true);
     expect(results['Potential Secrets'].has('high_entropy_secret')).toBe(true);
+  });
+
+  test('should report both DOM XSS property assignments and method calls', async () => {
+    const scripts = [
+      {
+        source: 'status_check.jsp',
+        code: "eval('response'); element.innerHTML = value; document.write(value);",
+      },
+    ];
+
+    const { results } = await utils.processScriptsAsync(scripts, getPatterns([]), mockDependencies);
+    const findings = results['Potential DOM XSS Sinks'];
+
+    expect(findings.has('eval')).toBe(true);
+    expect(findings.has('innerHTML')).toBe(true);
+    expect(findings.has('write')).toBe(true);
   });
 
   test('should filter out invalid findings based on validation rules', async () => {

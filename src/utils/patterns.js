@@ -62,11 +62,18 @@ export function getPatterns(parameters) {
       group: 0,
       context: "line",
     },
-    "Potential DOM XSS Sinks": {
-      regex: /\.(innerHTML\b|outerHTML\b|src\b|href\b|action\b|style\b|cssText\b)\s*=|(\.|\b)(insertAdjacentHTML\b|write\b|writeln\b|replace\b|open\b|setAttribute\b|assign\b|html\b|append\b|prepend\b|after\b|before\b|parseHTML\b|eval\b|setTimeout\b|setInterval\b)\s*\(/gi,
-      group: 1,
-      context: "snippet",
-    },
+    "Potential DOM XSS Sinks": [
+      {
+        regex: /\.(innerHTML\b|outerHTML\b|src\b|href\b|action\b|style\b|cssText\b)\s*=/gi,
+        group: 1,
+        context: "snippet",
+      },
+      {
+        regex: /(?:\.|\b)(insertAdjacentHTML|write|writeln|replace|open|setAttribute|assign|html|append|prepend|after|before|parseHTML|eval|setTimeout|setInterval)\s*\(/gi,
+        group: 1,
+        context: "snippet",
+      },
+    ],
     "Interesting Parameters": {
       regex:
         parameters && parameters.length > 0

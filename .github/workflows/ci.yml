@@ -28,6 +28,16 @@ jobs:
           node-version: '24'
           cache: npm
 
+      - name: Install safe-chain
+        env:
+          SAFE_CHAIN_VERSION: '1.5.30'
+          SAFE_CHAIN_SHA256: c2e65ef2ae0d51cd120866297089dde88a148a0e8a4816a111c43bd60ab8293d
+        run: |
+          curl -fsSL "https://github.com/AikidoSec/safe-chain/releases/download/${SAFE_CHAIN_VERSION}/install-safe-chain.sh" -o /tmp/install-safe-chain.sh
+          echo "${SAFE_CHAIN_SHA256}  /tmp/install-safe-chain.sh" | sha256sum -c -
+          sh /tmp/install-safe-chain.sh --ci
+          rm /tmp/install-safe-chain.sh
+
       - name: Install dependencies
         run: npm ci
 

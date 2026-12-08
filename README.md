@@ -243,6 +243,21 @@ files came from the same release and download them again. If the failure
 persists, report it through the project's
 [security reporting channel](SECURITY.md).
 
+### Build provenance attestation
+
+Releases after v1.20.7 also have a GitHub build provenance attestation. As an
+alternative to Cosign, you can check it with the
+[GitHub CLI](https://cli.github.com/) (`gh`, signed in):
+
+```bash
+gh attestation verify js-recon-buddy.zip \
+  --repo TheArqsz/JSRecon-Buddy \
+  --signer-workflow TheArqsz/JSRecon-Buddy/.github/workflows/ci.yml \
+  --source-ref refs/heads/main
+```
+
+If verification fails, **do not install that download**.
+
 ## How to use?
 
 ### Master On/Off Toggle

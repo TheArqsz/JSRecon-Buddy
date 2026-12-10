@@ -1171,16 +1171,10 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
       }
       try {
         const targetTabId = request.tabId;
-        await Promise.all([
-          chrome.scripting.insertCSS({
-            target: { tabId: targetTabId },
-            files: ["src/overlay/overlay.css"],
-          }),
-          chrome.scripting.executeScript({
-            target: { tabId: targetTabId },
-            files: ["src/overlay/overlay.js"],
-          })
-        ]);
+        await chrome.scripting.executeScript({
+          target: { tabId: targetTabId },
+          files: ["src/overlay/overlay.js"],
+        });
         sendResponse({ status: "ok" });
       } catch (error) {
         console.error(`Failed to inject scripts into tab ${request.tabId}:`, error);

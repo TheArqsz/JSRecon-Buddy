@@ -49,7 +49,7 @@ export async function performScan(allContentSources, secretRules) {
           });
         }
       } catch (error) {
-        console.warn(`[JS Recon Buddy] Error processing rule ${rule.id} on ${source}`, error.message)
+        console.warn('[JS Recon Buddy] Error processing rule %s on %s: %s', rule.id, source, error.message);
         continue
       }
     }

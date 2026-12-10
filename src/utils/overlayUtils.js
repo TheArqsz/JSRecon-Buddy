@@ -2,6 +2,29 @@ import { MAX_CONTENT_SIZE_BYTES } from './constants.js';
 import { escapeHTML, matchAllWithTimeout } from './coreUtils.js';
 import { createElement, createText } from './domUtils.js';
 
+const HTTP_METHOD_BADGE_BACKGROUNDS = {
+  GET: '#2e7d32',
+  POST: '#1565c0',
+  PUT: '#a04000',
+  DELETE: '#c62828',
+  PATCH: '#7b1fa2',
+  HEAD: '#455a64',
+  OPTIONS: '#5d4037',
+};
+const HTTP_METHOD_BADGE_DEFAULT_BACKGROUND = '#616161';
+
+/**
+ * Returns the badge colours for an HTTP method. Every pair passes WCAG AA (4.5:1).
+ * @param {string} [method] - The HTTP method, e.g. 'GET'.
+ * @returns {{background: string, color: string}} The background and text colours.
+ */
+export function getHttpMethodBadgeStyle(method) {
+  const background = Object.hasOwn(HTTP_METHOD_BADGE_BACKGROUNDS, method)
+    ? HTTP_METHOD_BADGE_BACKGROUNDS[method]
+    : HTTP_METHOD_BADGE_DEFAULT_BACKGROUND;
+  return { background, color: '#ffffff' };
+}
+
 /**
  * Copies text to the clipboard, using a fallback for insecure (HTTP) pages.
  * @param {string} textToCopy The text to be copied.
@@ -427,6 +450,9 @@ export async function processScriptsAsync(scripts, patterns, dependencies, onPro
  * const treeHTML = generateFileTreeHTML(paths);
  * // Returns a nested <ul> list representing the file structure, sorted alphabetically.
  */
+const FOLDER_ICON_SVG = '<svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true" focusable="false"><path d="M1.5 3A1.5 1.5 0 0 1 3 1.5h3.2l1.5 1.5H13A1.5 1.5 0 0 1 14.5 4.5v8A1.5 1.5 0 0 1 13 14H3a1.5 1.5 0 0 1-1.5-1.5z"/></svg>';
+const FILE_ICON_SVG = '<svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true" focusable="false"><path d="M3.5 1.5h6l3 3v9.5h-9z M9.5 1.5v3h3" fill-rule="evenodd"/></svg>';
+
 export function generateFileTreeHTML(filePaths) {
   const root = {};
 
@@ -469,9 +495,9 @@ export function generateFileTreeHTML(filePaths) {
       let itemHtml;
 
       if (hasChildren) {
-        itemHtml = `<details open><summary><span class="folder-icon">🗀</span> ${safeName}</summary>${createHTML(children, currentPath)}</details>`;
+        itemHtml = `<details open><summary><span class="folder-icon">${FOLDER_ICON_SVG}</span> ${safeName}</summary>${createHTML(children, currentPath)}</details>`;
       } else {
-        itemHtml = `<a href="#" class="file-link" data-filename="${safePath}"><span class="file-icon">🖹</span> ${safeName}</a>`;
+        itemHtml = `<a href="#" class="file-link" data-filename="${safePath}"><span class="file-icon">${FILE_ICON_SVG}</span> ${safeName}</a>`;
       }
       return `<li>${itemHtml}</li>`;
     }).join('');
@@ -506,7 +532,26 @@ export function generateReconFilename(urlString) {
   }
 }
 
-export function showContextModal(shadowRoot, context) {
+/**
+ * Closes a modal and returns focus to the element that opened it, if still in the DOM.
+ * @param {HTMLElement} modal - The modal element to remove.
+ * @param {HTMLElement|null} [opener] - The element that opened the modal.
+ */
+export function closeModal(modal, opener = null) {
+  modal.remove();
+  if (opener && opener.isConnected && typeof opener.focus === 'function') {
+    opener.focus();
+  }
+}
+
+/**
+ * Shows a context snippet in a modal dialog inside the overlay's shadow root.
+ * Focus moves to the close button; closing returns focus to `opener`.
+ * @param {ShadowRoot} shadowRoot - The overlay's shadow root.
+ * @param {string} context - The snippet text to display.
+ * @param {HTMLElement|null} [opener] - The element that opened the modal.
+ */
+export function showContextModal(shadowRoot, context, opener = null) {
   const existingModal = shadowRoot.getElementById('context-modal');
   if (existingModal) existingModal.remove();
 
@@ -514,8 +559,13 @@ export function showContextModal(shadowRoot, context) {
   modal.id = 'context-modal';
 
   const modalContent = createElement('div', 'modal-content');
+  modalContent.setAttribute('role', 'dialog');
+  modalContent.setAttribute('aria-modal', 'true');
+  modalContent.setAttribute('aria-label', 'Context snippet');
 
-  const closeButton = createElement('span', 'modal-close');
+  const closeButton = createElement('button', 'modal-close');
+  closeButton.type = 'button';
+  closeButton.setAttribute('aria-label', 'Close');
   closeButton.innerHTML = '&times;';
 
   const title = createElement('p', '', 'Context Snippet:');
@@ -531,8 +581,9 @@ export function showContextModal(shadowRoot, context) {
 
   shadowRoot.appendChild(modal);
 
-  modal.querySelector('.modal-close').onclick = () => modal.remove();
+  closeButton.onclick = () => closeModal(modal, opener);
   modal.onclick = (event) => {
-    if (event.target === modal) modal.remove();
+    if (event.target === modal) closeModal(modal, opener);
   };
+  closeButton.focus();
 }

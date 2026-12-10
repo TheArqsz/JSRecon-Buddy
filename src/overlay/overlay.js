@@ -13,7 +13,7 @@
     const { getPatterns } = await import(
       chrome.runtime.getURL("src/utils/patterns.js")
     );
-    const { shannonEntropy, getLineAndColumn, getDOMAsText, escapeHTML } = await import(
+    const { shannonEntropy, getLineAndColumn, getDOMAsText } = await import(
       chrome.runtime.getURL("src/utils/coreUtils.js")
     );
     const { extractNextJsData, parseManifestWithString } = await import(chrome.runtime.getURL("src/utils/nextjsUtils.js"));
@@ -28,7 +28,9 @@
       getDomainInfo,
       generateFileTreeHTML,
       generateReconFilename,
-      showContextModal
+      showContextModal,
+      closeModal,
+      getHttpMethodBadgeStyle
     } = await import(
       chrome.runtime.getURL("src/utils/overlayUtils.js")
     );
@@ -362,12 +364,9 @@
         border: 'none',
         margin: '0',
         padding: '20px',
-        opacity: '0',
-        fontSize: '16px',
         fontWeight: '400',
         fontFamily: 'monospace',
         lineHeight: '1.5',
-        transform: 'translateY(20px)',
         backgroundColor: 'rgba(0, 0, 0, 0.92)'
       });
       document.body.appendChild(shadowHost);
@@ -379,10 +378,31 @@
       fetch(overlayURL)
         .then((response) => response.text())
         .then(async (html) => {
-          shadowRoot.innerHTML = `<style>@import "${cssURL}";</style>${html}`;
+          // Attach the markup only once the stylesheet is in, so unstyled
+          // controls never flash. The timeout covers a blocked stylesheet.
+          const style = document.createElement("style");
+          style.textContent = `@import "${cssURL}";`;
+          const styleReady = new Promise((resolve) => {
+            style.addEventListener("load", resolve, { once: true });
+            style.addEventListener("error", resolve, { once: true });
+            setTimeout(resolve, 1000);
+          });
+          shadowRoot.appendChild(style);
+          await styleReady;
+          if (!shadowHost.isConnected) return;
+
+          const template = document.createElement("template");
+          template.innerHTML = html;
+          shadowRoot.appendChild(template.content);
 
           const handleEsc = (event) => {
-            if (event.key === "Escape") closeOverlay();
+            if (event.key !== "Escape") return;
+            const openModal = shadowRoot.getElementById("context-modal");
+            if (openModal) {
+              openModal.querySelector(".modal-close")?.click();
+              return;
+            }
+            closeOverlay();
           };
           const closeOverlay = () => {
             mainAbortController.abort();
@@ -492,19 +512,10 @@
 
             const fragment = document.createDocumentFragment();
             if (httpMethod) {
-              const methodColors = {
-                'GET': '#4caf50',
-                'POST': '#2196f3',
-                'PUT': '#ff9800',
-                'DELETE': '#f44336',
-                'PATCH': '#9c27b0',
-                'HEAD': '#607d8b',
-                'OPTIONS': '#795548'
-              };
-              const color = methodColors[httpMethod] || '#757575';
+              const { background, color } = getHttpMethodBadgeStyle(httpMethod);
               const badge = createElement('span', '', httpMethod);
               Object.assign(badge.style, {
-                display: 'inline-block', background: color, color: 'white',
+                display: 'inline-block', background, color,
                 padding: '2px 6px', borderRadius: '3px', fontSize: '0.75em',
                 fontWeight: 'bold', marginRight: '6px'
               });
@@ -538,7 +549,7 @@
             const preview = safe.length > 80 ? safe.substring(0, 80) + '...' : safe;
             const code = createElement('code', '', preview);
             Object.assign(code.style, {
-              color: '#e91e63',
+              color: '#f48fb1',
               wordBreak: 'break-all'
             });
             return code;
@@ -701,7 +712,7 @@
             const start = Math.max(0, index - 250);
             const end = Math.min(fullCode.length, index + length + 250);
             const context = `... ${fullCode.substring(start, end).replace(/\n/g, " ")} ...`;
-            showContextModal(shadowRoot, context);
+            showContextModal(shadowRoot, context, target);
           }
           return;
         }
@@ -749,7 +760,7 @@
           (async () => {
             const reconstructedSources = await reconstructSource(url);
 
-            showSourceMapModal(reconstructedSources, url);
+            showSourceMapModal(reconstructedSources, url, target);
 
             target.textContent = url.split('/').pop() || url;
           })();
@@ -765,38 +776,30 @@
      */
     function attachCollapseListener() {
       const toggleCatButton = shadowRoot.getElementById("toggle-cat-button");
-      let areCatOpen = false;
+      const toggleAllButton = shadowRoot.getElementById("toggle-all-button");
 
+      // Each button derives its next state from the DOM at click time, so the
+      // two buttons stay correct when they are used in any order.
       toggleCatButton.addEventListener("click", () => {
-        areCatOpen = !areCatOpen;
-        toggleCatButton.textContent = areCatOpen
-          ? "Collapse Categories"
-          : "Expand Categories";
-        const allCategories = shadowRoot.querySelectorAll(
-          `.scanner-overlay__results > details`,
+        const categories = Array.from(
+          shadowRoot.querySelectorAll(`.scanner-overlay__results > details`),
         );
-        allCategories.forEach((details) => {
-          details.open = areCatOpen;
+        const openNext = !(categories.length > 0 && categories.every((d) => d.open));
+        categories.forEach((details) => {
+          details.open = openNext;
         });
+        toggleCatButton.textContent = openNext ? "Collapse Categories" : "Expand Categories";
       });
 
-      const toggleAllButton = shadowRoot.getElementById("toggle-all-button");
-      let areAllOpen = false;
       toggleAllButton.addEventListener("click", () => {
-        areAllOpen = !areAllOpen;
-        toggleAllButton.textContent = areAllOpen ? "Collapse All" : "Expand All";
-        const allCategories = shadowRoot.querySelectorAll(
-          `.scanner-overlay__results > details`,
+        const allDetails = Array.from(
+          shadowRoot.querySelectorAll(`.scanner-overlay__results details`),
         );
-        allCategories.forEach((details) => {
-          details.open = areAllOpen;
-        });
-        const allDetails = shadowRoot.querySelectorAll(
-          `.finding-details`,
-        );
+        const openNext = !(allDetails.length > 0 && allDetails.every((d) => d.open));
         allDetails.forEach((details) => {
-          details.open = areAllOpen;
+          details.open = openNext;
         });
+        toggleAllButton.textContent = openNext ? "Collapse All" : "Expand All";
       });
     }
 
@@ -805,7 +808,7 @@
      * @param {Object<string, string>} sources - An object where keys are file paths and values are file contents.
      * @param {string} sourceMapUrl - The URL of the source map for context.
      */
-    function showSourceMapModal(sources, sourceMapUrl) {
+    function showSourceMapModal(sources, sourceMapUrl, opener = null) {
       const existingModal = shadowRoot.getElementById('context-modal');
       if (existingModal) existingModal.remove();
 
@@ -818,7 +821,12 @@
       modal.id = "context-modal";
 
       const modalContent = createElement("div", "modal-content-source-viewer");
-      const closeButton = createElement("span", "modal-close");
+      modalContent.setAttribute("role", "dialog");
+      modalContent.setAttribute("aria-modal", "true");
+      modalContent.setAttribute("aria-label", "Reconstructed source map sources");
+      const closeButton = createElement("button", "modal-close");
+      closeButton.type = "button";
+      closeButton.setAttribute("aria-label", "Close");
       closeButton.innerHTML = "&times;";
       const description = createElement("p");
       description.appendChild(createText(`Reconstructed ${filePaths.length} sources from `));
@@ -854,6 +862,7 @@
       const copyButton = createElement("button", "btn btn--copy");
       copyButton.id = "copy-code-button";
       copyButton.title = "Copy code";
+      copyButton.setAttribute("aria-label", "Copy code");
       copyButton.disabled = true;
       copyButton.innerHTML = copyButtonSVG;
 
@@ -980,21 +989,13 @@
         URL.revokeObjectURL(url);
       });
 
-      closeButton.onclick = () => {
-        const modalToRemove = shadowRoot.getElementById('context-modal');
-        if (modalToRemove) {
-          modalToRemove.remove();
-        }
-      };
+      closeButton.onclick = () => closeModal(modal, opener);
 
       modal.onclick = (e) => {
-        if (e.target === modal) {
-          const modalToRemove = shadowRoot.getElementById('context-modal');
-          if (modalToRemove) {
-            modalToRemove.remove();
-          }
-        }
+        if (e.target === modal) closeModal(modal, opener);
       };
+
+      closeButton.focus();
     }
 
     let exportController = new AbortController();
@@ -1108,7 +1109,7 @@
           const subSummary = createElement(
             "summary",
             "",
-            `${escapeHTML(ruleId)} (${subfindings.length})`
+            `${ruleId} (${subfindings.length})`
           );
           const subUl = createElement("ul");
 
@@ -1124,7 +1125,7 @@
       } else if (title.includes("External Scripts")) {
         findingsMap.forEach((_, item) => {
           const li = createElement("li");
-          const safeItem = escapeHTML(item);
+          const safeItem = item;
           let absoluteUrl;
           try {
             absoluteUrl = new URL(item, window.location.origin).href;
@@ -1145,8 +1146,7 @@
       } else if (title.includes("Inline Scripts")) {
         findingsMap.forEach((_, item) => {
           const li = createElement("li");
-          const safeItem = escapeHTML(item);
-          const link = createElement("a", "script-link", safeItem);
+          const link = createElement("a", "script-link", item);
           link.href = "#";
           link.dataset.sourceKey = item;
           li.appendChild(link);
@@ -1171,10 +1171,9 @@
      * @returns {HTMLLIElement} The HTML list item element.
      */
     function renderListItem(item, occurrences, formatter, contentMap) {
-      const safeItem = escapeHTML(item);
       const renderedItem = formatter
-        ? formatter(safeItem, occurrences, item)
-        : safeItem;
+        ? formatter(item, occurrences, item)
+        : item;
 
       const li = createElement("li");
       const details = createElement("details", "finding-details");
@@ -1187,7 +1186,7 @@
       }
 
       const occurrencesContainer = createElement("div");
-      occurrencesContainer.style.cssText = "font-size:.85em;color:#999;padding-left:15px;margin-top:5px";
+      occurrencesContainer.style.cssText = "font-size:.85em;color:#bdbdbd;padding-left:15px;margin-top:5px";
 
       const uniqueOccurrences = new Map(
         occurrences.map((occ) => [occ.source + '@' + occ.index, occ]),
@@ -1202,27 +1201,25 @@
         occurrenceDiv.appendChild(createText("↳ "));
 
         if (isURL) {
-          const link = createSecureLink(source, escapeHTML(source));
+          const link = createSecureLink(source, source);
           if (link) {
             occurrenceDiv.appendChild(link);
           } else {
-            occurrenceDiv.appendChild(createText(escapeHTML(source)));
+            occurrenceDiv.appendChild(createText(source));
           }
           occurrenceDiv.appendChild(createSpan(`:${line}:${column}`, "finding-location"));
         } else if (isLocal) {
-          const span = createSpan(
-            `${escapeHTML(source)} (click to view)`,
-            "clickable-source"
-          );
-          span.dataset.source = source;
-          span.dataset.index = index;
-          span.dataset.length = secretLength || (item ? item.length : 10);
-          occurrenceDiv.appendChild(span);
+          const sourceButton = createElement("button", "clickable-source", `${source} (click to view)`);
+          sourceButton.type = "button";
+          sourceButton.dataset.source = source;
+          sourceButton.dataset.index = index;
+          sourceButton.dataset.length = secretLength || (item ? item.length : 10);
+          occurrenceDiv.appendChild(sourceButton);
           occurrenceDiv.appendChild(
             createSpan(` [Line: ${line} & Col: ${column}]`, "finding-location")
           );
         } else {
-          occurrenceDiv.appendChild(createText(escapeHTML(source)));
+          occurrenceDiv.appendChild(createText(source));
         }
 
         occurrencesContainer.appendChild(occurrenceDiv);

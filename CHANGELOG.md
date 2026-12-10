@@ -1,3 +1,10 @@
+## [1.20.9](https://github.com/TheArqsz/JSRecon-Buddy/compare/v1.20.8...v1.20.9) (2026-12-10)
+
+
+### Bug Fixes
+
+* **release:** build a warning-free zip for each browser ([5f21b93](https://github.com/TheArqsz/JSRecon-Buddy/commit/5f21b9371d12232a3ac5ce85bd9ca9582825b836))
+
 ## [1.20.8](https://github.com/TheArqsz/JSRecon-Buddy/compare/v1.20.7...v1.20.8) (2026-12-10)
 
 

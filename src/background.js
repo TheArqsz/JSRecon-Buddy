@@ -265,6 +265,48 @@ export function throttledFetch(url, options = {}) {
   });
 }
 
+async function readLimitedText(response, limitBytes) {
+  const contentLength = Number(response.headers?.get?.('content-length'));
+  if (Number.isFinite(contentLength) && contentLength > limitBytes) {
+    try { await response.body?.cancel(); } catch {}
+    return null;
+  }
+
+  const reader = response.body?.getReader?.();
+  if (!reader) {
+    const text = await response.text();
+    const byteLength = typeof TextEncoder === 'function'
+      ? new TextEncoder().encode(text).length
+      : text.length;
+    return byteLength > limitBytes ? null : text;
+  }
+
+  const chunks = [];
+  let total = 0;
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      total += value.byteLength;
+      if (total > limitBytes) {
+        try { await reader.cancel(); } catch {}
+        return null;
+      }
+      chunks.push(value);
+    }
+  } finally {
+    try { reader.releaseLock(); } catch {}
+  }
+
+  const merged = new Uint8Array(total);
+  let offset = 0;
+  for (const chunk of chunks) {
+    merged.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  return new TextDecoder().decode(merged);
+}
+
 /**
  * Processes the fetch queue, handling different response types.
  * It ensures the number of active fetches does not exceed MAX_CONCURRENT_FETCHES
@@ -292,7 +334,7 @@ function processFetchQueue() {
           if (!response.ok) {
             return null;
           }
-          return response.text();
+          return readLimitedText(response, MAX_CONTENT_SIZE_BYTES);
 
         case 'response':
           return response;
@@ -1188,7 +1230,10 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
           throw new Error(`HTTP status ${response.status}`);
         }
 
-        const text = await response.text();
+        const text = await readLimitedText(response, MAX_CONTENT_SIZE_BYTES);
+        if (text === null) {
+          throw new Error('The response exceeds the maximum content size.');
+        }
 
         try {
           const json = JSON.parse(text);
@@ -1294,7 +1339,7 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
 
           const contentLength = parseInt(response.headers.get('content-length') || '0', 10);
 
-          if (contentLength > 0 && (contentLength < 50 || contentLength > MAX_CONTENT_SIZE_BYTES * 10)) {
+          if (contentLength > 0 && (contentLength < 50 || contentLength > MAX_CONTENT_SIZE_BYTES)) {
             return null;
           }
 

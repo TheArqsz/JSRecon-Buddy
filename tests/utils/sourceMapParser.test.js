@@ -128,6 +128,24 @@ describe('reconstructSource', () => {
     expect(global.fetch).toHaveBeenCalledWith('https://localhost/src/app.js');
   });
 
+  test('should skip source files that exceed the content-size cap', async () => {
+    browser.runtime.sendMessage.mockResolvedValue({
+      sources: ['/src/huge.js']
+    });
+
+    global.fetch.mockResolvedValue({
+      ok: true,
+      headers: {
+        get: (name) => (name.toLowerCase() === 'content-length' ? String(6 * 1024 * 1024) : null)
+      },
+      text: jest.fn()
+    });
+
+    const result = await reconstructSource('https://localhost/maps/bundle.js.map');
+
+    expect(result['/src/huge.js']).toContain('too large');
+  });
+
   test('should return an error object if the source map is not found (404)', async () => {
     browser.runtime.sendMessage.mockResolvedValue({ status: 'not_found' });
 

@@ -5,6 +5,11 @@ permissions:
 
 on:
   workflow_dispatch:
+    inputs:
+      publish_tag:
+        description: 'Send an existing release (e.g. v1.20.8) to the Chrome Web Store'
+        required: false
+        type: string
   push:
     branches:
       - '*'
@@ -284,30 +289,112 @@ jobs:
 
   publish-chrome:
     needs: release
-    if: needs.release.outputs.skipped == 'false'
+    if: >-
+      !cancelled() &&
+      ((needs.release.result == 'success' && needs.release.outputs.skipped == 'false') ||
+      (github.event_name == 'workflow_dispatch' &&
+      inputs.publish_tag != '' &&
+      github.ref == 'refs/heads/main' &&
+      github.repository == 'TheArqsz/JSRecon-Buddy'))
     runs-on: ubuntu-latest
+    environment: chrome-web-store
 
     permissions:
       contents: read
+      attestations: read
+      id-token: write
+
+    concurrency:
+      group: publish-chrome
+      cancel-in-progress: false
+
+    env:
+      RELEASE_TAG: ${{ needs.release.outputs.tag || inputs.publish_tag }}
 
     steps:
-      - name: Download released archive
+      - name: Download and verify released archive
         env:
           GH_TOKEN: ${{ github.token }}
-          RELEASE_TAG: ${{ needs.release.outputs.tag }}
-          ZIP_SHA256: ${{ needs.release.outputs.sha256 }}
         run: |
           set -euo pipefail
 
+          if [[ ! "$RELEASE_TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::Expected a tag like v1.2.3"
+            exit 1
+          fi
+
           gh release download "$RELEASE_TAG" -p js-recon-buddy.zip --repo "$GITHUB_REPOSITORY"
-          echo "$ZIP_SHA256  js-recon-buddy.zip" | sha256sum -c -
+          gh attestation verify js-recon-buddy.zip \
+            --repo "$GITHUB_REPOSITORY" \
+            --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/ci.yml" \
+            --source-ref refs/heads/main
+
+          version="$(unzip -p js-recon-buddy.zip manifest.json | jq -r .version)"
+          if [[ "v$version" != "$RELEASE_TAG" ]]; then
+            echo "::error::Archive holds version $version, expected $RELEASE_TAG"
+            exit 1
+          fi
+
+      - name: Sign in to Google Cloud
+        id: auth
+        uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3.0.0
+        with:
+          workload_identity_provider: ${{ secrets.GCP_WORKLOAD_PROVIDER }}
+          service_account: ${{ secrets.GCP_SERVICE_ACCOUNT }}
+          token_format: access_token
+          access_token_scopes: https://www.googleapis.com/auth/chromewebstore
+          create_credentials_file: false
 
       - name: Publish to Chrome Web Store
-        uses: mobilefirstllc/cws-publish@569e87bc9a54ad7712ba6dc154a110d88af63b85 # latest resolved 2026-10-19
-        with:
-          action: 'publish'
-          client_id: ${{ secrets.WEBSTORE_CLIENT }}
-          client_secret: ${{ secrets.WEBSTORE_SECRET }}
-          refresh_token: ${{ secrets.WEBSTORE_TOKEN }}
-          extension_id: ${{ secrets.WEBSTORE_EXTENSION_ID }}
-          zip_file: 'js-recon-buddy.zip'
+        env:
+          TOKEN: ${{ steps.auth.outputs.access_token }}
+          PUBLISHER_ID: ${{ secrets.WEBSTORE_PUBLISHER_ID }}
+          EXTENSION_ID: ${{ secrets.WEBSTORE_EXTENSION_ID }}
+        run: |
+          set -euo pipefail
+
+          api=https://chromewebstore.googleapis.com
+          item="publishers/$PUBLISHER_ID/items/$EXTENSION_ID"
+
+          call() {
+            local body
+            if ! body="$(curl -sS --fail-with-body -H "Authorization: Bearer $TOKEN" "$@")"; then
+              echo "$body" >&2
+              return 1
+            fi
+            printf '%s' "$body"
+          }
+
+          status="$(call "$api/v2/$item:fetchStatus")"
+          submitted="$(jq -r --arg version "${RELEASE_TAG#v}" '
+            [.publishedItemRevisionStatus, .submittedItemRevisionStatus]
+            | map(select(. != null and .state != "REJECTED" and .state != "CANCELLED"))
+            | any(.[].distributionChannels[]?; .crxVersion == $version)
+          ' <<< "$status")"
+          if [[ "$submitted" == "true" ]]; then
+            echo "$RELEASE_TAG is already in the store, nothing to do."
+            exit 0
+          fi
+
+          upload="$(call -X POST -T js-recon-buddy.zip "$api/upload/v2/$item:upload")"
+          echo "$upload"
+          state="$(jq -r .uploadState <<< "$upload")"
+
+          for _ in $(seq 30); do
+            [[ "$state" == *IN_PROGRESS ]] || break
+            sleep 10
+            state="$(call "$api/v2/$item:fetchStatus" | jq -r .lastAsyncUploadState)"
+          done
+
+          if [[ "$state" != "SUCCEEDED" ]]; then
+            echo "::error::Chrome Web Store upload ended as $state"
+            exit 1
+          fi
+
+          published="$(call -H "Content-Type: application/json" -d '{}' "$api/v2/$item:publish")"
+          echo "$published"
+
+          if jq -e '.state == "REJECTED" or .state == "CANCELLED"' <<< "$published" > /dev/null; then
+            echo "::error::Chrome Web Store did not accept the submission"
+            exit 1
+          fi

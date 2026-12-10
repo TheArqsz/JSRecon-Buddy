@@ -8,6 +8,7 @@ import {
 import {
   PASSIVE_SCAN_RESULT_PREFIX,
   MAX_CONTENT_SIZE_BYTES,
+  MAX_SCAN_TIME_MS,
   MAX_PASSIVE_SCAN_RESULTS_CACHE_AGE_MS,
   SCANNED_PAGES_CACHE_LIMIT,
   MAX_CONCURRENT_FETCHES,
@@ -934,9 +935,39 @@ async function runPassiveScan(pageData, tabId, storageKey, sessionCacheKey) {
       { type: 'module' }
     );
 
+    let scanFinished = false;
+    let scanTimeoutId;
+
+    const failScan = async (message) => {
+      if (scanFinished) return;
+      scanFinished = true;
+      clearTimeout(scanTimeoutId);
+      console.warn(`[JS Recon Buddy] Worker scan failed for tab ${tabId}:`, message);
+      try {
+        const originalUrl = storageKey.substring(PASSIVE_SCAN_RESULT_PREFIX.length + 1);
+        const currentTab = await chrome.tabs.get(tabId);
+        if (currentTab && currentTab.url === originalUrl) {
+          await updateActionUI(tabId, 0).catch(() => { });
+          scannedPages.delete(sessionCacheKey);
+          await chrome.storage.local.remove(storageKey);
+        }
+      } catch (e) { }
+      scanWorker.terminate();
+    };
+
+    scanTimeoutId = setTimeout(() => {
+      failScan(`Scan timed out after ${MAX_SCAN_TIME_MS} ms`);
+    }, MAX_SCAN_TIME_MS);
+    if (typeof scanTimeoutId === 'object' && typeof scanTimeoutId.unref === 'function') {
+      scanTimeoutId.unref();
+    }
+
     scanWorker.onmessage = async (event) => {
+      if (scanFinished) return;
       const response = event.data;
       if (response && response.status === 'success') {
+        scanFinished = true;
+        clearTimeout(scanTimeoutId);
         if (removedTabs.has(tabId)) {
           console.log(`[JS Recon Buddy] Scan for closed tab ${tabId} was canceled. Discarding results.`);
           removedTabs.delete(tabId);
@@ -989,32 +1020,13 @@ async function runPassiveScan(pageData, tabId, storageKey, sessionCacheKey) {
           }
         } catch (e) { }
       } else {
-        console.warn(`[JS Recon Buddy] Worker scan failed for tab ${tabId}:`, response ? response.message : "No response received");
-        try {
-          const originalUrl = storageKey.substring(PASSIVE_SCAN_RESULT_PREFIX.length + 1);
-          const currentTab = await chrome.tabs.get(tabId);
-          if (currentTab && currentTab.url === originalUrl) {
-            await updateActionUI(tabId, 0).catch(() => { });
-            scannedPages.delete(sessionCacheKey);
-            await chrome.storage.local.remove(storageKey);
-          }
-        } catch (e) { }
+        await failScan(response ? response.message : "No response received");
       }
       scanWorker.terminate();
     };
 
     scanWorker.onerror = async (error) => {
-      console.warn(`[JS Recon Buddy] Worker scan failed for tab ${tabId}:`, error);
-      try {
-        const originalUrl = storageKey.substring(PASSIVE_SCAN_RESULT_PREFIX.length + 1);
-        const currentTab = await chrome.tabs.get(tabId);
-        if (currentTab && currentTab.url === originalUrl) {
-          await updateActionUI(tabId, 0).catch(() => { });
-          scannedPages.delete(sessionCacheKey);
-          await chrome.storage.local.remove(storageKey);
-        }
-      } catch (e) { }
-      scanWorker.terminate();
+      await failScan(error);
     };
 
     scanWorker.postMessage({ allContentSources: sourcesForOffscreen, serializableRules: serializableRules });

@@ -1,4 +1,5 @@
 import { describe, test, expect, jest } from '@jest/globals';
+import { MAX_SCAN_TIME_MS } from '../../src/utils/constants.js';
 
 jest.unstable_mockModule('../../src/utils/coreUtils.js', () => ({
   shannonEntropy: jest.fn(str => str.length > 5 ? 5 : 3),
@@ -6,7 +7,7 @@ jest.unstable_mockModule('../../src/utils/coreUtils.js', () => ({
   matchAllWithTimeout: jest.fn((regex, content) => [...content.matchAll(regex)]),
 }));
 
-const { performScan } = await import('../../src/offscreen/offscreen.js');
+const { performScan, runScanInWorker } = await import('../../src/offscreen/offscreen.js');
 
 describe('Offscreen Document Logic', () => {
   beforeEach(() => {
@@ -63,6 +64,8 @@ describe('Offscreen Document Logic', () => {
 
     beforeEach(async () => {
       jest.resetModules();
+
+      delete global.Worker;
 
       global.chrome = {
         runtime: {
@@ -156,5 +159,47 @@ describe('Offscreen Document Logic', () => {
 
       expect(getLineAndColumnSpy).not.toHaveBeenCalled();
     });
+  });
+});
+
+describe('runScanInWorker', () => {
+  afterEach(() => {
+    delete global.Worker;
+    jest.useRealTimers();
+  });
+
+  test('resolves with the worker response and terminates the worker', async () => {
+    const worker = {
+      postMessage: jest.fn(),
+      terminate: jest.fn(),
+      onmessage: null,
+      onerror: null,
+    };
+    global.Worker = jest.fn(() => worker);
+
+    const promise = runScanInWorker([], []);
+    worker.onmessage({ data: { status: 'success', data: [] } });
+
+    await expect(promise).resolves.toEqual({ status: 'success', data: [] });
+    expect(worker.terminate).toHaveBeenCalled();
+  });
+
+  test('terminates a hanging worker and rejects after the hard timeout', async () => {
+    jest.useFakeTimers();
+    const worker = {
+      postMessage: jest.fn(),
+      terminate: jest.fn(),
+      onmessage: null,
+      onerror: null,
+    };
+    global.Worker = jest.fn(() => worker);
+
+    const promise = runScanInWorker([], []);
+    const assertion = expect(promise).rejects.toThrow(/timed out/);
+
+    jest.advanceTimersByTime(MAX_SCAN_TIME_MS + 1);
+
+    await assertion;
+    expect(worker.terminate).toHaveBeenCalled();
   });
 });

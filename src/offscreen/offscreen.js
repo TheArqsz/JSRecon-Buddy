@@ -1,78 +1,68 @@
-import { shannonEntropy, getLineAndColumn, matchAllWithTimeout } from '../utils/coreUtils.js';
+import { MAX_SCAN_TIME_MS } from '../utils/constants.js';
+import { performScan } from './scan-core.js';
+
+export { performScan };
 
 /**
- * Listens for and routes incoming messages from the service worker.
- *
- * This is the main entry point for the offscreen document. It handles two types
- * of requests:
- * - 'ping': A simple readiness check to confirm the document is active and
- * responsive before receiving a larger payload.
- * - 'scanContent': The main task. It deserializes the provided RegExp rules,
- * passes the data to the `performScan` function for processing, and returns
- * the results or any errors that occur.
+ * Runs the scan in a dedicated worker so a runaway regex can be terminated.
+ * @param {Array<{source: string, content: string, isTooLarge: boolean}>} allContentSources
+ * @param {Array<object>} serializableRules
+ * @returns {Promise<{status: string, data?: Array<object>, message?: string}>}
  */
+export function runScanInWorker(allContentSources, serializableRules) {
+  return new Promise((resolve, reject) => {
+    let worker;
+    try {
+      worker = new Worker(new URL('./regex-worker.js', import.meta.url), { type: 'module' });
+    } catch (error) {
+      reject(error);
+      return;
+    }
+
+    const timer = setTimeout(() => {
+      worker.terminate();
+      reject(new Error(`Scan timed out after ${MAX_SCAN_TIME_MS} ms.`));
+    }, MAX_SCAN_TIME_MS);
+    if (typeof timer === 'object' && typeof timer.unref === 'function') {
+      timer.unref();
+    }
+
+    const finish = (callback, value) => {
+      clearTimeout(timer);
+      try { worker.terminate(); } catch {}
+      callback(value);
+    };
+
+    worker.onmessage = (event) => finish(resolve, event.data);
+    worker.onerror = (event) => finish(reject, new Error(event.message || 'Scan worker failed.'));
+    worker.postMessage({ allContentSources, serializableRules });
+  });
+}
+
+async function scanDirect(allContentSources, serializableRules) {
+  try {
+    const rules = serializableRules.map(rule => ({
+      ...rule,
+      regex: new RegExp(rule.regex.source, rule.regex.flags),
+    }));
+    const findings = await performScan(allContentSources, rules);
+    return { status: 'success', data: findings };
+  } catch (error) {
+    return { status: 'error', message: error.message };
+  }
+}
+
+function defaultScanExecutor(allContentSources, serializableRules) {
+  if (typeof Worker === 'function') {
+    return runScanInWorker(allContentSources, serializableRules);
+  }
+  return scanDirect(allContentSources, serializableRules);
+}
+
 chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
   messageHandler(request, sender, sendResponse);
   return true;
 });
-
-/**
- * Executes the CPU-intensive secret scanning logic asynchronously.
- *
- * This function processes each content source and then yields control back to
- * the event loop. This prevents it from blocking the thread for too long,
- * allowing the extension to remain responsive to other events.
- *
- * @param {Array<{source: string, content: string, isTooLarge: boolean}>} allContentSources
- * An array of content objects to scan.
- * @param {Array<object>} secretRules
- * An array of rule objects containing live RegExp objects to match against the content.
- * @returns {Promise<Array<object>>}
- * A promise that resolves with an array of finding objects.
- */
-export async function performScan(allContentSources, secretRules) {
-  const findings = [];
-  const MAX_MATCHES_PER_RULE = 1000;
-
-  for (const { source, content, isTooLarge } of allContentSources) {
-    if (!content || isTooLarge) continue;
-
-    for (const rule of secretRules) {
-      let matchCount = 0;
-      try {
-        const matches = matchAllWithTimeout(rule.regex, content);
-        for (const match of matches) {
-          if (matchCount++ > MAX_MATCHES_PER_RULE) {
-            console.warn(`[JS Recon Buddy] Rule ${rule.id} exceeds max matches for ${source} - skipping remaining`);
-            break;
-          }
-
-          const secret = match[rule.group || 0];
-
-          if (rule.entropy && shannonEntropy(secret) < rule.entropy) {
-            continue;
-          }
-
-          const { line, column } = getLineAndColumn(content, match.index);
-          findings.push({
-            id: rule.id,
-            description: rule.description,
-            secret: secret,
-            source: source,
-            isSourceTooLarge: isTooLarge,
-            line: line,
-            column: column
-          });
-        }
-      } catch (error) {
-        console.warn(`[JS Recon Buddy] Error processing rule ${rule.id} on ${source}`, error.message)
-        continue
-      }
-    }
-    await new Promise(resolve => setTimeout(resolve, 0));
-  }
-  return findings;
-}
 
 /**
  * Handles incoming messages from the service worker, routes them, and sends a response.
@@ -89,13 +79,11 @@ export async function messageHandler(request, sender, sendResponse) {
 
   if (request.type === 'scanContent') {
     try {
-      const { allContentSources, serializableRules } = request;
-      const deserializedRules = serializableRules.map(rule => ({
-        ...rule,
-        regex: new RegExp(rule.regex.source, rule.regex.flags)
-      }));
-      const findings = await performScan(allContentSources, deserializedRules);
-      sendResponse({ status: 'success', data: findings });
+      const response = await defaultScanExecutor(
+        request.allContentSources,
+        request.serializableRules,
+      );
+      sendResponse(response);
     } catch (error) {
       console.warn("[JS Recon Buddy] An error has occurred during offscreen scan:", error);
       sendResponse({ status: 'error', message: error.message });

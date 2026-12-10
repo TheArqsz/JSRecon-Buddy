@@ -1,5 +1,5 @@
 import { MAX_CONTENT_SIZE_BYTES } from './constants.js';
-import { escapeHTML } from './coreUtils.js';
+import { escapeHTML, matchAllWithTimeout } from './coreUtils.js';
 
 /**
  * Copies text to the clipboard, using a fallback for insecure (HTTP) pages.
@@ -378,7 +378,7 @@ export async function processScriptsAsync(scripts, patterns, dependencies, onPro
         if (!rule.regex) continue;
 
         try {
-          for (const match of decodedCode.matchAll(rule.regex)) {
+          for (const match of matchAllWithTimeout(rule.regex, decodedCode)) {
             const added = processMatch(match, rule, category, decodedCode, script.source);
             if (added) hasFindings = true;
           }

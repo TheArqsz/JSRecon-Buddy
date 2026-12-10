@@ -155,6 +155,20 @@ describe('matchAllWithTimeout', () => {
 
     expect(matches).toHaveLength(2);
   });
+
+  test('resets lastIndex after a timeout so the next scan starts at the beginning', () => {
+    const warnSpy = jest.spyOn(console, 'warn').mockImplementation(() => { });
+    const regex = /a/g;
+
+    const first = matchAllWithTimeout(regex, 'aaa', -1);
+    expect(first).toHaveLength(1);
+    expect(regex.lastIndex).toBe(0);
+
+    const second = matchAllWithTimeout(regex, 'aaa');
+    expect(second.map(match => match.index)).toEqual([0, 1, 2]);
+
+    warnSpy.mockRestore();
+  });
 });
 
 describe('isScannable', () => {

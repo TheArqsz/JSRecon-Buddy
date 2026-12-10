@@ -199,33 +199,42 @@ export function createLRUCache(maxSize) {
 }
 
 /**
- * Executes a regex match with a strict timeout.
+ * Executes a regex match with a cooperative time budget.
+ *
+ * This is not a hard timeout: a single `RegExp.exec()` call cannot be
+ * interrupted. Run untrusted regexes in a worker that can be terminated
+ * when a hard limit is required.
  * @param {RegExp} regex - The regex to execute.
  * @param {string} content - The string to scan.
  * @param {number} timeoutMs - Max execution time in milliseconds.
- * @returns {IterableIterator<RegExpMatchArray>|null}
+ * @returns {RegExpMatchArray[]}
  */
 export function matchAllWithTimeout(regex, content, timeoutMs = 500) {
   const startTime = Date.now();
   const matches = [];
   let match;
 
-  while ((match = regex.exec(content)) !== null) {
-    matches.push(match);
+  regex.lastIndex = 0;
+  try {
+    while ((match = regex.exec(content)) !== null) {
+      matches.push(match);
 
-    if (Date.now() - startTime > timeoutMs) {
-      console.warn(`[JS Recon Buddy] Regex timeout exceeded for pattern: ${regex.source}`);
-      return matches;
-    }
+      if (Date.now() - startTime > timeoutMs) {
+        console.warn(`[JS Recon Buddy] Regex timeout exceeded for pattern: ${regex.source}`);
+        break;
+      }
 
-    if (!regex.global && !regex.sticky) {
-      break;
-    }
+      if (!regex.global && !regex.sticky) {
+        break;
+      }
 
-    if (match[0].length === 0) {
-      const nextIndex = match.index + (regex.unicode && content.codePointAt(match.index) > 0xFFFF ? 2 : 1);
-      regex.lastIndex = nextIndex;
+      if (match[0].length === 0) {
+        const nextIndex = match.index + (regex.unicode && content.codePointAt(match.index) > 0xFFFF ? 2 : 1);
+        regex.lastIndex = nextIndex;
+      }
     }
+  } finally {
+    regex.lastIndex = 0;
   }
   return matches;
 }

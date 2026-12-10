@@ -186,6 +186,8 @@ This is an expected and harmless side effect of maintaining a single codebase fo
 
 This approach was chosen to avoid maintaining two separate versions of the extension. For the technically curious, you can read more about the underlying issue [in the mozilla/web-ext repository thread](https://github.com/mozilla/web-ext/issues/2532).
 
+When loading a clone in Firefox, you may instead see a warning about the unknown permission `offscreen`, which is just as harmless. Release ZIPs and store installs show neither warning.
+
 ## How to Install or Update?
 
 ### Chromium-based browser
@@ -206,7 +208,7 @@ The extension will now be installed or updated.
 
 ### Firefox
 
-You can follow a similar path for the Chromium-based browser. The debug URL is [`about:debugging#/runtime/this-firefox`](about:debugging#/runtime/this-firefox). Fortunately, the Mozilla Add-on Store has fewer restrictions than the Chrome Web Store.
+You can follow a similar path for the Chromium-based browser. The debug URL is [`about:debugging#/runtime/this-firefox`](about:debugging#/runtime/this-firefox). To load the release build without warnings, download [the Firefox ZIP from releases](https://github.com/TheArqsz/JSRecon-Buddy/releases/latest/download/js-recon-buddy-firefox.zip), click "Load Temporary Add-on" there and select the ZIP.
 
 You can find my extension [here in the official Add-on Store](https://addons.mozilla.org/en-US/firefox/addon/js-recon-buddy/). Just click *Add to Firefox* and have fun.
 
@@ -217,6 +219,8 @@ not been modified since our GitHub Actions release workflow signed it.
 
 Verification is optional, but recommended when installing the extension
 manually. It requires [Cosign](https://docs.sigstore.dev/cosign/system_config/installation/).
+
+For the Firefox build, use `js-recon-buddy-firefox.zip` and `js-recon-buddy-firefox.zip.sigstore.json` in place of `js-recon-buddy.zip` and `js-recon-buddy.zip.sigstore.json` in the steps and commands below.
 
 ### Download and verify
 
@@ -236,7 +240,7 @@ cosign verify-blob js-recon-buddy.zip \
 ```
 
 Successful verification reports `Verified OK` and exits successfully.
-You can then extract the ZIP and follow the manual installation instructions.
+You can then extract the ZIP and follow the manual installation instructions. For the Firefox ZIP, load it directly as described above.
 
 If verification fails, **do not install that download**. Confirm that both
 files came from the same release and download them again. If the failure

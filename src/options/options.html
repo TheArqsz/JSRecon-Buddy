@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html>
+<html lang="en">
 
 <head>
     <meta charset="utf-8" />
@@ -16,52 +16,52 @@
 
         <div class="form-group">
             <div class="label-with-tooltip">
-                <legend for="disable-title-notification">
+                <label for="disable-title-notification">
                     <input type="checkbox" id="disable-title-notification">
                     Disable tab title notifications
-                </legend>
-                <span class="tooltip-icon"
+                </label>
+                <span class="tooltip-icon" tabindex="0" role="img" aria-label="Prevents the extension from adding '[JSRB (x)]' to the beginning of the page title when findings are discovered."
                     title="Prevents the extension from adding '[JSRB (x)]' to the beginning of the page title when findings are discovered.">?</span>
             </div>
         </div>
 
         <div class="form-group">
             <div class="label-with-tooltip">
-                <legend for="disable-passive-notification">
+                <label for="disable-passive-scanning">
                     <input type="checkbox" id="disable-passive-scanning">
                     Disable passive background scanning
-                </legend>
-                <span class="tooltip-icon"
+                </label>
+                <span class="tooltip-icon" tabindex="0" role="img" aria-label="Prevents the extension from automatically scanning pages on load. You can still run on-demand scans from the popup."
                     title="Prevents the extension from automatically scanning pages on load. You can still run on-demand scans from the popup.">?</span>
             </div>
         </div>
 
         <div class="form-group">
             <div class="label-with-tooltip">
-                <legend for="enable-dependency-scan">
+                <label for="enable-dependency-scan">
                     <input type="checkbox" id="enable-dependency-scan">
                     Enable NPM Dependency Scanning
-                </legend>
-                <span class="tooltip-icon"
+                </label>
+                <span class="tooltip-icon" tabindex="0" role="img" aria-label="When enabled, the on-demand scan will check for private NPM packages that could be vulnerable to dependency confusion. WARNING: This connects to a public NPM registry!"
                     title="When enabled, the on-demand scan will check for private NPM packages that could be vulnerable to dependency confusion. WARNING: This connects to a public NPM registry!">?</span>
             </div>
         </div>
 
         <div class="form-group">
             <div class="label-with-tooltip">
-                <legend for="enable-sourcemap-guessing">
+                <label for="enable-sourcemap-guessing">
                     <input type="checkbox" id="enable-sourcemap-guessing">
                     Enable Source Map Guessing
-                </legend>
-                <span class="tooltip-icon"
+                </label>
+                <span class="tooltip-icon" tabindex="0" role="img" aria-label="Automatically attempts to find source maps by appending '.map' to discovered JavaScript files, even if they aren't explicitly linked."
                     title="Automatically attempts to find source maps by appending '.map' to discovered JavaScript files, even if they aren't explicitly linked.">?</span>
             </div>
         </div>
 
         <div class="form-group">
             <div class="label-with-tooltip">
-                <legend for="excluded-domains">Exclude Domains/Paths (one per line)</legend>
-                <span class="tooltip-icon"
+                <label for="excluded-domains">Exclude Domains/Paths (one per line)</label>
+                <span class="tooltip-icon" tabindex="0" role="img" aria-label="Use /your-regex/ for regular expressions. Otherwise, it's a simple text match."
                     title="Use /your-regex/ for regular expressions. Otherwise, it's a simple text match.">?</span>
             </div>
             <textarea id="excluded-domains" rows="5" placeholder="example.com&#10;/google\.com\/maps/"></textarea>
@@ -70,12 +70,12 @@
 
         <div class="form-group">
             <fieldset>
-                <div class="label-with-tooltip">
-                    <legend>Exclude Secret Rules</legend>
-                    <span class="tooltip-icon"
+                <legend>
+                    Exclude Secret Rules
+                    <span class="tooltip-icon" tabindex="0" role="img" aria-label="Check a rule to prevent it from being used in passive scans. Use the search box to quickly find a specific rule."
                         title="Check a rule to prevent it from being used in passive scans. Use the search box to quickly find a specific rule.">?</span>
-                </div>
-                <input type="search" id="rule-search" class="search-input" placeholder="Search rules by ID...">
+                </legend>
+                <input type="search" id="rule-search" class="search-input" placeholder="Search rules by ID..." aria-label="Search secret rules by ID">
                 <div id="rules-list-container">
                     <div id="no-rules-found" class="empty-state-message" style="display: none;">
                         No rules found.

@@ -381,7 +381,9 @@ describe('Background Script Logic', () => {
       const isAsync = messageListener(request, {}, sendResponse);
       await new Promise(process.nextTick);
 
-      expect(chrome.scripting.insertCSS).toHaveBeenCalledWith(expect.objectContaining({ files: ["src/overlay/overlay.css"] }));
+      // overlay.css is loaded by overlay.js via a shadow-root @import, so it must
+      // never be injected page-wide (that would leak styles into the website).
+      expect(chrome.scripting.insertCSS).not.toHaveBeenCalled();
       expect(chrome.scripting.executeScript).toHaveBeenCalledWith(expect.objectContaining({ files: ["src/overlay/overlay.js"] }));
       expect(sendResponse).toHaveBeenCalledWith({ status: 'ok' });
       expect(isAsync).toBe(true);

@@ -106,7 +106,7 @@ npm test
 2. Create a new branch for your feature or bug fix (`git checkout -b feature/your-feature-name`).
 3. Make your code changes
 4. Write or update tests for your changes and ensure the entire test suite passes by running `npm test`.
-5. Commit your changes (`git commit -am 'Add some amazing feature'`).
+5. Commit your changes using a [Conventional Commit](#commit-message-guidelines) message (`git commit -am 'feat: add some amazing feature'`).
 6. Push to the branch (`git push origin feature/your-feature-name`).
 7. Open a Pull Request.
 
@@ -134,7 +134,7 @@ Any new, CPU-intensive logic should follow this pattern to ensure the extension 
 The extension uses `chrome.storage` for two different purposes:
 
 - User Settings (`chrome.storage.sync`): This is used for small, user-configurable options like toggles and exclusion lists. Data here is synced across a user's devices.
-- Scan Results (`chrome.storage.local`): This is used for larger datasets, specifically the results of on-demand scans. This data is browser-specific and serves as a cache to improve performance when a page is re-analyzed.
+- Scan Results (`chrome.storage.local` and `chrome.storage.session`): Passive and on-demand scan results and caches. This data stays in the browser.
 
 ### Communication via message passing
 
@@ -148,110 +148,55 @@ To prevent overwhelming servers or the browser itself, the background script use
 
 - Concurrency (`MAX_CONCURRENT_FETCHES`): Limits how many network requests can be active at the same time.
 
-- Rate Limiting (`REQUEST_DELAY_MS`): Enforces a minimum delay between the completion of one request queue and the start of the next.
+- Rate Limiting (`REQUEST_DELAY_MS`): After each request completes, waits this long before taking the next one from the queue.
 
-There are two different throttled fetch functions available in `background.js`:
+Use `throttledFetch(url, options)` in `background.js`:
 
-1. `throttledFetch(url)`: Use this when you only need the text content of a file (e.g. fetching a JavaScript file for scanning). It automatically handles checking if the response was successful (`res.ok`).
-
-2. `throttledFetchResponse(url)`: Use this when you need the full `Response` object, which is necessary for checking HTTP status codes. This is used e.g. for the NPM package verification, where a `404 Not Found` is the desired "success" condition.
+- `throttledFetch(url)` resolves to the response text, or `null` if the request fails, the status is not OK, or the body exceeds `MAX_CONTENT_SIZE_BYTES`.
+- `throttledFetch(url, { responseType: 'response' })` resolves to the `Response` object (or `null` on a network error). Use it to check status codes, for example the `404` in NPM package verification. Limit the body size yourself before reading it.
 
 ## Adding a new finding category
 
-The on-demand scanner (`overlay.js`) is designed to be easily extensible. To add a new category of findings, you need to modify two files.
+Change two files.
 
-1. Add the Pattern in `patterns.js`
-
-In the `getPatterns` function, add a new entry to the `patterns` object. This includes a key, a regex, the capturing group, and the context type (`snippet`, `line` or null).
-
-**Single pattern example**:
+1. In `src/utils/patterns.js`, add an entry to the `patterns` object in `getPatterns`. A category can have one rule or an array of rules. `group` is the capture group to report.
 
 ```javascript
-'My New Scanner': {
-  regex: /your-regex-here/g,
-  group: 1,
-  context: 'snippet'
-},
+'My New Scanner': { regex: /pattern/g, group: 1 },
 ```
 
-**Multiple pattern example (like Potential Secrets)**:
-
-```javascript
-'My New Scanner': [
-  { regex: /pattern-one/g, group: 1, context: 'line' },
-  { regex: /pattern-two/g, group: 0, context: 'snippet' }
-],
-```
-
-2. Add the UI Section in `overlay.js`
-
-In the `renderResults` function, add a corresponding entry to the `sectionConfig` array. This defines how the results for your new category will be displayed.
-
-**For simple lists (like External Scripts)**:
-
-If your finding is just a simple string (like a URL) and doesn't have detailed "occurrences", you can render it as a simple list. The key is to provide a `formatter` that creates the entire list item's content (e.g. a clickable link) and to ensure the `renderSection` function has logic to handle it.
-
-In `renderResults`:
-
-```javascript
-{
-  key: 'My New Scanner',
-  title: '[?] My New Scanner',
-  formatter: (safeItem) => `<a href="${safeItem}" target="_blank">${safeItem}</a>`,
-  copySelector: 'details > ul > li > a'
-},
-```
-
-In `renderSection` add your new category's title to the condition that handles simple lists.
-
-```javascript
-if (title === "[S] External Scripts" || title === "[I] Inline Scripts" || title === "[?] My New Scanner") {
-    findingsMap.forEach((_, item) => {
-        const safeItem = escapeHTML(item);
-        const renderedItem = formatter ? formatter(safeItem) : safeItem;
-        itemsHTML += `<li>${renderedItem}</li>`;
-    });
-} else {
-    // ... default logic ...
-}
-```
-
-**For detailed findings (like Potential Secrets)**:
-
-If your finding has occurrences (i.e. it can appear in multiple places), the system will automatically use `renderListItem` to create an expandable `<details>` view that shows the context for each occurrence.
-
-While you can omit the `formatter` to show the raw finding, you should typically provide one to style the main finding text. For example, wrapping it in a `<code>` tag.
-
-In `renderResults`:
+2. In `src/overlay/overlay.js`, add an entry to `sectionConfig` in `renderResults`. `key` must match the name in `patterns`.
 
 ```javascript
 {
   key: 'My New Scanner',
   title: '[!] My New Scanner',
-  formatter: (safeItem) => `<code>${safeItem}</code>`,
-  copySelector: '.finding-details > summary'
+  formatter: (item) => createElement('code', '', item),
+  copySelector: '.finding-details > summary',
 },
 ```
+
+The finding comes from the scanned page, so `formatter` returns a DOM node built with the helpers in `src/utils/domUtils.js`. An HTML string would be shown as literal text. Each finding is listed with its occurrences automatically.
 
 ## Adding or modifying secret rules
 
 The secret detection logic is powered by a list of rules in the [rules.js](src/utils/rules.js) file. To add a new secret to detect, simply add a new object to the `secretRules` array in this file.
 
-As an example, to add a rule for detecting Postman API keys, you would add the following object to the array:
+For example:
 
 ```js
 {
-  id: "postman-api-key",
-  description: "Postman API Key",
-  regex: '(PMAK-[0-9a-f]{24}-[0-9a-f]{34})',
+  id: "example-api-key",
+  description: "Example API Key",
+  regex: /\b(EXAMPLE-[a-f0-9]{32})\b/g,
   group: 1,
-  entropy: 4.5,
+  entropy: 3,
 },
 ```
 
 Each rule requires:
 - `id` - a unique, descriptive ID for the rule.
-- `description` - ashort description of what the key is.
-- `regex` - the regular expression used to find the secret.
-- `group` - *(optional)* the specific capturing group from the regex to extract as the finding. Defaults to `0` (the entire match).
+- `description` - a short description of what the key is.
+- `regex` - a `RegExp` literal with the `g` flag.
+- `group` - the capture group to report. Use `0` for the whole match.
 - `entropy` - *(optional)* a minimum Shannon entropy value. The finding will only be reported if its calculated entropy is higher than this value, which helps reduce false positives. Defaults to `0`.

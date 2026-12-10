@@ -47,8 +47,6 @@ Change these together. Tests do not catch a missed half.
 
 **Finding categories:** add the pattern in `getPatterns` (`src/utils/patterns.js`) and an entry in `sectionConfig` (`overlay.js`), copying a current entry.
 
-Where `CONTRIBUTING.md` disagrees with the code, follow the code.
-
 ## Tests
 
 - Tests live in `tests/`, mirroring `src/`. Every `feat` and `fix` comes with one.
@@ -57,6 +55,7 @@ Where `CONTRIBUTING.md` disagrees with the code, follow the code.
 
 ## Commits and pull requests
 
+- Before committing, show the developer the changes and the proposed commit message, and commit only once they approve.
 - [Conventional Commits](https://www.conventionalcommits.org/), for example `fix(overlay): ...`. The type drives the release: `feat` is a minor version, `fix` a patch, `!` a major.
 - Pre-commit runs gitleaks, whitespace fixers and the commit message check (`pre-commit install`).
 - Use synthetic secrets in tests. `.gitleaksignore` entries include line numbers, so inserting lines above an ignored match in `rules.js` re-triggers it.

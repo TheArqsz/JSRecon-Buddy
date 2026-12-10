@@ -62,6 +62,11 @@ jobs:
       group: release-main
       cancel-in-progress: false
 
+    outputs:
+      tag: ${{ steps.changelog.outputs.tag }}
+      skipped: ${{ steps.changelog.outputs.skipped }}
+      sha256: ${{ steps.package.outputs.sha256 }}
+
     steps:
       - name: Checkout tested revision
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -145,6 +150,7 @@ jobs:
           test "$(git rev-parse "${RELEASE_TAG}^{commit}")" = "$(git rev-parse HEAD)"
 
       - name: Package extension
+        id: package
         if: ${{ steps.changelog.outputs.skipped == 'false' }}
         env:
           RELEASE_TAG: ${{ steps.changelog.outputs.tag }}
@@ -161,6 +167,7 @@ jobs:
           )
 
           cp "js-recon-buddy-${RELEASE_TAG}.zip" js-recon-buddy.zip
+          echo "sha256=$(sha256sum js-recon-buddy.zip | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
 
       - name: Install Cosign
         if: ${{ steps.changelog.outputs.skipped == 'false' }}
@@ -242,8 +249,27 @@ jobs:
           make_latest: true
           body: ${{ steps.changelog.outputs.clean_changelog }}
 
+  publish-firefox:
+    needs: release
+    if: needs.release.outputs.skipped == 'false'
+    runs-on: ubuntu-latest
+
+    permissions:
+      contents: read
+
+    steps:
+      - name: Download released archive
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ needs.release.outputs.tag }}
+          ZIP_SHA256: ${{ needs.release.outputs.sha256 }}
+        run: |
+          set -euo pipefail
+
+          gh release download "$RELEASE_TAG" -p js-recon-buddy.zip --repo "$GITHUB_REPOSITORY"
+          echo "$ZIP_SHA256  js-recon-buddy.zip" | sha256sum -c -
+
       - name: Publish to Firefox Add-on Store
-        if: ${{ steps.changelog.outputs.skipped == 'false' }}
         uses: wdzeng/firefox-addon@3184ee491b500e080885e046051366a4228c6e5d # v1
         with:
           addon-guid: '@jsrecon-buddy'
@@ -253,11 +279,30 @@ jobs:
           jwt-issuer: ${{ secrets.FIREFOX_ISSUER }}
           jwt-secret: ${{ secrets.FIREFOX_SECRET }}
           approval-notes: |
-            Automated submission from GitHub Actions for version ${{ steps.changelog.outputs.tag }}.
-            For more information, please visit the [GitHub repository](https://github.com/${{ github.repository }}/releases/tag/${{ steps.changelog.outputs.tag }}).
+            Automated submission from GitHub Actions for version ${{ needs.release.outputs.tag }}.
+            For more information, please visit the [GitHub repository](https://github.com/${{ github.repository }}/releases/tag/${{ needs.release.outputs.tag }}).
+
+  publish-chrome:
+    needs: release
+    if: needs.release.outputs.skipped == 'false'
+    runs-on: ubuntu-latest
+
+    permissions:
+      contents: read
+
+    steps:
+      - name: Download released archive
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ needs.release.outputs.tag }}
+          ZIP_SHA256: ${{ needs.release.outputs.sha256 }}
+        run: |
+          set -euo pipefail
+
+          gh release download "$RELEASE_TAG" -p js-recon-buddy.zip --repo "$GITHUB_REPOSITORY"
+          echo "$ZIP_SHA256  js-recon-buddy.zip" | sha256sum -c -
 
       - name: Publish to Chrome Web Store
-        if: ${{ steps.changelog.outputs.skipped == 'false' }}
         uses: mobilefirstllc/cws-publish@569e87bc9a54ad7712ba6dc154a110d88af63b85 # latest resolved 2026-10-19
         with:
           action: 'publish'

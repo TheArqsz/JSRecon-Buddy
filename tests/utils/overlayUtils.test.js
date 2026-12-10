@@ -414,7 +414,7 @@ describe('generateFileTreeHTML', () => {
   });
 });
 
-describe('generateFileTreeHTML icons and escaping (J)', () => {
+describe('generateFileTreeHTML icons and escaping', () => {
   test('folder and file icons are inline SVG, not emoji', () => {
     const result = utils.generateFileTreeHTML(['src/app.js']);
     expect(result).not.toContain('🗀');

@@ -3,7 +3,7 @@ import { loadOverlay, occ, waitFor } from '../helpers/overlayHarness.js';
 
 const RAW = `<img src=x onerror="window.__jsrbXss=1">&"' & <b>`;
 
-describe('overlay.js renders raw text without double escaping (D)', () => {
+describe('overlay.js renders raw text without double escaping', () => {
   let clipboardWrite;
 
   beforeEach(() => {

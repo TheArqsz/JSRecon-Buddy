@@ -14,7 +14,7 @@ const btn = (root, id) => root.getElementById(id);
 const allDetails = (root) => [...root.querySelectorAll('.scanner-overlay__results details')];
 const topLevel = (root) => [...root.querySelectorAll('.scanner-overlay__results > details')];
 
-describe('Expand All opens every details, including secret rule groups (E)', () => {
+describe('Expand All opens every details, including secret rule groups', () => {
   test('one click opens every details in results, including rule groups', async () => {
     const { root } = await loadOverlay({ results: secrets, contentMap });
     expect(allDetails(root).some((d) => d.open)).toBe(false);

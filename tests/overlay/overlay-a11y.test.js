@@ -9,7 +9,7 @@ const secretResults = { 'Potential Secrets': { AKIA_TEST_VALUE: [occ(SOURCE, { s
 
 const esc = () => document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
 
-describe('overlay.html semantics (G)', () => {
+describe('overlay.html semantics', () => {
   const html = fs.readFileSync(path.join(ROOT, 'src/overlay/overlay.html'), 'utf8');
 
   test('no html/body wrappers, no main or h1 elements', () => {
@@ -27,7 +27,7 @@ describe('overlay.html semantics (G)', () => {
   });
 });
 
-describe('overlay controls and modals (G)', () => {
+describe('overlay controls and modals', () => {
   beforeEach(() => {
     document.body.innerHTML = '';
   });

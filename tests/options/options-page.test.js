@@ -16,7 +16,7 @@ const CHECKBOX_IDS = [
   'enable-sourcemap-guessing',
 ];
 
-describe('options.html labels and semantics (K)', () => {
+describe('options.html labels and semantics', () => {
   test('document is lang="en"', () => {
     expect(doc.documentElement.getAttribute('lang')).toBe('en');
   });
@@ -59,7 +59,7 @@ describe('options.html labels and semantics (K)', () => {
   });
 });
 
-describe('options.css (K)', () => {
+describe('options.css', () => {
   test('the global .form-group label rule no longer reaches rule-list checkboxes', () => {
     expect(css).not.toMatch(/(^|[\s,}])\.form-group label\s*\{/);
     expect(ruleBody(css, '.label-with-tooltip > label')).toBeDefined();

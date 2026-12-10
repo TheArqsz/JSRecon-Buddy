@@ -353,7 +353,7 @@
       const shadowHost = document.createElement("div");
       shadowHost.id = OVERLAY_ID;
       // Fix for some websites that use styles that interfere with the overlay
-      // Styles copied from :host in overlay.css
+      // Inline fallback until the shadow stylesheet loads; then its !important :host rules win.
       Object.assign(shadowHost.style, {
         position: 'fixed',
         top: '0',

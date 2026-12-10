@@ -3,10 +3,7 @@
  * tests check the values the stylesheets actually declare.
  */
 
-/**
- * @param {string} value - '#rgb', '#rrggbb', 'rgb(r, g, b)' or 'rgba(r, g, b, a)'.
- * @returns {{r:number,g:number,b:number,a:number}}
- */
+/** Parses '#rgb', '#rrggbb', 'rgb()' or 'rgba()' into channels. */
 export function parseColor(value) {
   const v = value.trim().toLowerCase();
   if (v.startsWith('#')) {
@@ -24,11 +21,7 @@ export function parseColor(value) {
   return { r: +m[1], g: +m[2], b: +m[3], a: m[4] === undefined ? 1 : +m[4] };
 }
 
-/**
- * Alpha-composites a colour over an opaque background.
- * @param {{r,g,b,a}} fg
- * @param {{r,g,b}} bg
- */
+/** Alpha-composites a colour over an opaque background. */
 export function composite(fg, bg) {
   return {
     r: fg.r * fg.a + bg.r * (1 - fg.a),
@@ -48,13 +41,7 @@ export function luminance(color) {
   return 0.2126 * channel(color.r) + 0.7152 * channel(color.g) + 0.0722 * channel(color.b);
 }
 
-/**
- * WCAG contrast ratio between a foreground and an opaque background.
- * A translucent foreground is composited over the background first.
- * @param {string|object} fg
- * @param {string|object} bg
- * @returns {number}
- */
+/** WCAG contrast ratio; a translucent foreground is composited over the background first. */
 export function contrastRatio(fg, bg) {
   const background = typeof bg === 'string' ? parseColor(bg) : bg;
   const foreground = composite(typeof fg === 'string' ? parseColor(fg) : fg, background);

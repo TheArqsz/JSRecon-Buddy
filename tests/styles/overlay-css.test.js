@@ -9,7 +9,7 @@ const ROOT = path.resolve(import.meta.dirname, '../..');
 const css = fs.readFileSync(path.join(ROOT, 'src/overlay/overlay.css'), 'utf8');
 const overlayJs = fs.readFileSync(path.join(ROOT, 'src/overlay/overlay.js'), 'utf8');
 
-describe('overlay.css :host hardening (C)', () => {
+describe('overlay.css :host hardening', () => {
   const host = parseRules(css).filter((r) => r.selector === ':host').map((r) => r.body).join('\n');
 
   test(':host custom properties are declared with !important', () => {
@@ -70,14 +70,14 @@ describe('overlay.css :host hardening (C)', () => {
   });
 });
 
-describe('overlay.css units and layout (C)', () => {
+describe('overlay.css units and layout', () => {
   test('no rem units remain', () => {
     expect(css).not.toMatch(/\d(\.\d+)?rem\b/);
   });
 
   test('font sizes are px values from the allowed scale', () => {
     const sizes = [...css.matchAll(/font-size:\s*([^;]+);/g)].map((m) => m[1].trim());
-    // 28px is the modal close glyph (not body text); it predates this change.
+    // 28px is the modal close glyph, not body text.
     const allowed = /^(var\(--font-size-[a-z]+\)|(10|12|14|16|20|24|28)px)$/;
     expect(sizes.filter((s) => !allowed.test(s))).toEqual([]);
   });
@@ -91,7 +91,7 @@ describe('overlay.css units and layout (C)', () => {
   });
 });
 
-describe('overlay.css contrast (F)', () => {
+describe('overlay.css contrast', () => {
   const bg = OVERLAY_WORST_CASE_BG;
 
   test('finding location drops opacity and uses a light grey that passes 4.5:1', () => {
@@ -122,7 +122,7 @@ describe('overlay.css contrast (F)', () => {
   });
 });
 
-describe('overlay.css cleanup (H)', () => {
+describe('overlay.css cleanup', () => {
   test('sticky summary declares width once', () => {
     const body = ruleBody(css, '.scanner-overlay__results>details>summary');
     expect(body.match(/(?:^|[;\s{])width\s*:/g)).toHaveLength(1);
@@ -140,7 +140,7 @@ describe('overlay.css cleanup (H)', () => {
   });
 });
 
-describe('overlay.css shared buttons and modals (I)', () => {
+describe('overlay.css shared buttons and modals', () => {
   test('.btn family is unscoped so modal buttons get the same styling', () => {
     const selectors = parseRules(css).map((r) => r.selector);
     for (const sel of ['.btn', '.btn--primary', '.btn--primary:disabled', '.btn--primary:hover:not(:disabled)']) {
@@ -175,8 +175,8 @@ describe('overlay.css shared buttons and modals (I)', () => {
   });
 });
 
-describe('overlay.css keeps the previously rendered sizes', () => {
-  test(':host base font stays at the 16px users saw (old inline style)', () => {
+describe('overlay.css base sizes', () => {
+  test(':host base font is 16px', () => {
     expect(css).toMatch(/--font-size-base:\s*16px/);
   });
 

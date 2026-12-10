@@ -10,9 +10,8 @@ const STYLESHEETS = [
 ];
 
 /**
- * Collects every custom property referenced through var(--name[, fallback]).
- * Fallbacks count as a reference only when they are absent; a var() with a
- * fallback is still a reference that must resolve or be intentionally covered.
+ * Collects every custom property named in a var(--name) call, including calls
+ * that have a fallback.
  */
 function referencedVars(css) {
   const names = new Set();

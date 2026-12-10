@@ -414,6 +414,24 @@ describe('generateFileTreeHTML', () => {
   });
 });
 
+describe('generateFileTreeHTML icons and escaping (J)', () => {
+  test('folder and file icons are inline SVG, not emoji', () => {
+    const result = utils.generateFileTreeHTML(['src/app.js']);
+    expect(result).not.toContain('🗀');
+    expect(result).not.toContain('🖹');
+    expect(result).toMatch(/<span class="folder-icon"><svg[^>]*aria-hidden="true"[^>]*>/);
+    expect(result).toMatch(/<span class="file-icon"><svg[^>]*aria-hidden="true"[^>]*>/);
+    expect(result).toMatch(/<svg[^>]*fill="currentColor"|<svg[^>]*class="[^"]*"[^>]*>/);
+  });
+
+  test('names are still escaped inside the markup', () => {
+    const result = utils.generateFileTreeHTML(['<img src=x onerror=alert(1)>/a&b.js']);
+    expect(result).not.toContain('<img');
+    expect(result).toContain('&lt;img');
+    expect(result).toContain('a&amp;b.js');
+  });
+});
+
 describe('generateReconFilename', () => {
   test('should generate a filename with both hostname and a sanitized path', () => {
     const url = 'https://www.example.com/user/profile/settings';

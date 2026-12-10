@@ -686,6 +686,26 @@ describe('Background Script Logic', () => {
       expect(result).toBe('test content');
     });
 
+    test('should reject text responses larger than the content-size cap', async () => {
+      await loadBackgroundScript();
+      const mockResponse = {
+        ok: true,
+        headers: {
+          get: (name) => (name.toLowerCase() === 'content-length' ? String(6 * 1024 * 1024) : null),
+        },
+        text: jest.fn(),
+      };
+      global.fetch.mockResolvedValue(mockResponse);
+
+      const throttledFetch = (await import('../src/background.js')).throttledFetch;
+      const promise = throttledFetch('https://example.com/huge.js');
+      jest.runAllTimers();
+      const result = await promise;
+
+      expect(result).toBeNull();
+      expect(mockResponse.text).not.toHaveBeenCalled();
+    });
+
     test('should return the full response object when specified', async () => {
       await loadBackgroundScript();
       const mockResponse = { status: 404 };
@@ -741,6 +761,30 @@ describe('Background Script Logic', () => {
       expect(global.fetch).toHaveBeenCalledWith('https://example.com/check.map', { method: 'HEAD' });
 
       expect(result).toBe(true);
+    });
+
+    test('should reject oversized FETCH_FROM_CONTENT_SCRIPT responses', async () => {
+      await loadBackgroundScript();
+      const sendResponse = jest.fn();
+      global.fetch.mockResolvedValue({
+        ok: true,
+        status: 200,
+        headers: {
+          get: (name) => (name.toLowerCase() === 'content-length' ? String(6 * 1024 * 1024) : null),
+        },
+      });
+
+      messageListener(
+        { type: 'FETCH_FROM_CONTENT_SCRIPT', url: 'https://example.com/huge.map' },
+        {},
+        sendResponse
+      );
+      await jest.runAllTimersAsync();
+
+      expect(sendResponse).toHaveBeenCalledWith({
+        status: 'error',
+        message: 'The response exceeds the maximum content size.',
+      });
     });
   });
 

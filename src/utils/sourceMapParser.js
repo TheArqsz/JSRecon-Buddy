@@ -1,3 +1,5 @@
+import { MAX_CONTENT_SIZE_BYTES } from './constants.js';
+
 /**
  * @description Reconstructs original source code from a given JavaScript source map URL.
  * It fetches the source map, then retrieves each individual source file, either
@@ -8,6 +10,53 @@
  * their corresponding text content. In case of a critical parsing error, it resolves to
  * an object with a single `jsrecon.buddy.error.log` key containing the error message.
  */
+async function fetchTextWithLimit(url, limitBytes) {
+  const response = await fetch(url);
+  if (!response.ok) {
+    return { ok: false, status: response.status };
+  }
+
+  const contentLength = Number(response.headers?.get?.('content-length'));
+  if (Number.isFinite(contentLength) && contentLength > limitBytes) {
+    try { await response.body?.cancel(); } catch {}
+    return { ok: true, text: null };
+  }
+
+  const reader = response.body?.getReader?.();
+  if (!reader) {
+    const text = await response.text();
+    const byteLength = typeof TextEncoder === 'function'
+      ? new TextEncoder().encode(text).length
+      : text.length;
+    return { ok: true, text: byteLength > limitBytes ? null : text };
+  }
+
+  const chunks = [];
+  let total = 0;
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      total += value.byteLength;
+      if (total > limitBytes) {
+        try { await reader.cancel(); } catch {}
+        return { ok: true, text: null };
+      }
+      chunks.push(value);
+    }
+  } finally {
+    try { reader.releaseLock(); } catch {}
+  }
+
+  const merged = new Uint8Array(total);
+  let offset = 0;
+  for (const chunk of chunks) {
+    merged.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  return { ok: true, text: new TextDecoder().decode(merged) };
+}
+
 export async function reconstructSource(sourceMapUrl) {
   try {
     const sourceMapData = await chrome.runtime.sendMessage({
@@ -46,14 +95,19 @@ export async function reconstructSource(sourceMapUrl) {
 
       try {
         const sourceUrl = new URL(sourceFile, sourceMapUrl).href;
-        const sourceResponse = await fetch(sourceUrl);
+        const sourceResponse = await fetchTextWithLimit(sourceUrl, MAX_CONTENT_SIZE_BYTES);
 
         if (!sourceResponse.ok) {
           setSource(sourceFile, `[JS Recon Buddy] Skipping missing source file: ${sourceUrl} (Status: ${sourceResponse.status})`);
           continue;
         }
 
-        setSource(sourceFile, await sourceResponse.text());
+        if (sourceResponse.text === null) {
+          setSource(sourceFile, `[JS Recon Buddy] Skipping source file: ${sourceUrl} (too large)`);
+          continue;
+        }
+
+        setSource(sourceFile, sourceResponse.text);
       } catch (fetchError) {
         console.warn(`[JS Recon Buddy] Skipping source file due to network error: ${fetchError.message}`);
         continue;

@@ -640,3 +640,30 @@ describe('processScriptsAsync', () => {
     expect(results['MixedRules'].has('find-this-too')).toBe(true);
   });
 });
+
+describe('showContextModal', () => {
+  test('manages the modal inside the shadow root and leaves a page-owned #context-modal alone', () => {
+    const host = document.createElement('div');
+    document.body.appendChild(host);
+    const shadowRoot = host.attachShadow({ mode: 'open' });
+
+    const pageModal = document.createElement('div');
+    pageModal.id = 'context-modal';
+    pageModal.textContent = 'page-owned';
+    document.body.appendChild(pageModal);
+
+    utils.showContextModal(shadowRoot, 'first snippet');
+
+    expect(document.getElementById('context-modal')).toBe(pageModal);
+    expect(pageModal.isConnected).toBe(true);
+    const firstShadowModal = shadowRoot.getElementById('context-modal');
+    expect(firstShadowModal).not.toBeNull();
+    expect(firstShadowModal.textContent).toContain('first snippet');
+
+    utils.showContextModal(shadowRoot, 'second snippet');
+
+    expect(document.getElementById('context-modal')).toBe(pageModal);
+    expect(shadowRoot.querySelectorAll('#context-modal')).toHaveLength(1);
+    expect(shadowRoot.getElementById('context-modal').textContent).toContain('second snippet');
+  });
+});

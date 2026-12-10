@@ -1,5 +1,6 @@
 import { MAX_CONTENT_SIZE_BYTES } from './constants.js';
 import { escapeHTML, matchAllWithTimeout } from './coreUtils.js';
+import { createElement, createText } from './domUtils.js';
 
 /**
  * Copies text to the clipboard, using a fallback for insecure (HTTP) pages.
@@ -503,4 +504,35 @@ export function generateReconFilename(urlString) {
     console.warn("[JS Recon Buddy] Could not parse URL for filename, falling back to a generic name.", error);
     return `recon_scan_results.json`;
   }
+}
+
+export function showContextModal(shadowRoot, context) {
+  const existingModal = shadowRoot.getElementById('context-modal');
+  if (existingModal) existingModal.remove();
+
+  const modal = createElement('div');
+  modal.id = 'context-modal';
+
+  const modalContent = createElement('div', 'modal-content');
+
+  const closeButton = createElement('span', 'modal-close');
+  closeButton.innerHTML = '&times;';
+
+  const title = createElement('p', '', 'Context Snippet:');
+
+  const pre = createElement('pre');
+  const code = createElement('code', '', context);
+
+  pre.appendChild(code);
+  modalContent.appendChild(closeButton);
+  modalContent.appendChild(title);
+  modalContent.appendChild(pre);
+  modal.appendChild(modalContent);
+
+  shadowRoot.appendChild(modal);
+
+  modal.querySelector('.modal-close').onclick = () => modal.remove();
+  modal.onclick = (event) => {
+    if (event.target === modal) modal.remove();
+  };
 }

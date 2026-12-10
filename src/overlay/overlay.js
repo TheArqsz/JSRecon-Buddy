@@ -27,7 +27,8 @@
       processScriptsAsync,
       getDomainInfo,
       generateFileTreeHTML,
-      generateReconFilename
+      generateReconFilename,
+      showContextModal
     } = await import(
       chrome.runtime.getURL("src/utils/overlayUtils.js")
     );
@@ -700,7 +701,7 @@
             const start = Math.max(0, index - 250);
             const end = Math.min(fullCode.length, index + length + 250);
             const context = `... ${fullCode.substring(start, end).replace(/\n/g, " ")} ...`;
-            showContextModal(context);
+            showContextModal(shadowRoot, context);
           }
           return;
         }
@@ -797,41 +798,6 @@
           details.open = areAllOpen;
         });
       });
-    }
-
-    /**
-     * Displays a simple modal showing a context snippet for a finding.
-     * @param {string} context - The text snippet to display.
-     */
-    function showContextModal(context) {
-      const existingModal = document.getElementById("context-modal");
-      if (existingModal) existingModal.remove();
-
-      const modal = createElement("div");
-      modal.id = "context-modal";
-
-      const modalContent = createElement("div", "modal-content");
-
-      const closeButton = createElement("span", "modal-close");
-      closeButton.innerHTML = "&times;";
-
-      const title = createElement("p", "", "Context Snippet:");
-
-      const pre = createElement("pre");
-      const code = createElement("code", "", context);
-
-      pre.appendChild(code);
-      modalContent.appendChild(closeButton);
-      modalContent.appendChild(title);
-      modalContent.appendChild(pre);
-      modal.appendChild(modalContent);
-
-      shadowRoot.appendChild(modal);
-
-      modal.querySelector(".modal-close").onclick = () => modal.remove();
-      modal.onclick = (e) => {
-        if (e.target === modal) modal.remove();
-      };
     }
 
     /**

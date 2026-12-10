@@ -1,3 +1,17 @@
+## [1.20.8](https://github.com/TheArqsz/JSRecon-Buddy/compare/v1.20.7...v1.20.8) (2026-12-10)
+
+
+### Bug Fixes
+
+* **options:** label controls and improve contrast ([51abe33](https://github.com/TheArqsz/JSRecon-Buddy/commit/51abe3396774f447d4d653625110200333d5d28d))
+* **overlay:** harden styling and fix display, layout and accessibility ([e5ec15c](https://github.com/TheArqsz/JSRecon-Buddy/commit/e5ec15cb6aaee0f29f2038550096be58fe432089))
+* **overlay:** keep the context modal inside the shadow root ([1c1de26](https://github.com/TheArqsz/JSRecon-Buddy/commit/1c1de2607785bfe6d5b42218998a92f8a63a7489))
+* **overlay:** stop injecting overlay CSS into scanned pages ([b287fdf](https://github.com/TheArqsz/JSRecon-Buddy/commit/b287fdf694b13bc9b08323c13093c912d243491a))
+* **popup:** name the scan toggle and improve focus and contrast ([afcfb54](https://github.com/TheArqsz/JSRecon-Buddy/commit/afcfb54619e92377d27ebac2913b6aa032f93768))
+* pull request finding 'CodeQL / Use of externally-controlled format string' ([8c1d23d](https://github.com/TheArqsz/JSRecon-Buddy/commit/8c1d23d0f73327fe344a6bdf7f80b2568c73799c))
+* **scan:** enforce a hard timeout on regex scans ([bdab38a](https://github.com/TheArqsz/JSRecon-Buddy/commit/bdab38a6d4b46fd1680226405b795270f21f1fdf))
+* **security:** cap page-controlled fetch sizes ([2530909](https://github.com/TheArqsz/JSRecon-Buddy/commit/25309092d4b2a314fd1686ce3e305cda077fae15))
+
 ## [1.20.7](https://github.com/TheArqsz/JSRecon-Buddy/compare/v1.20.6...v1.20.7) (2026-12-02)
 
 

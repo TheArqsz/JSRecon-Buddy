@@ -9,7 +9,7 @@ describe('overlay first paint', () => {
     chrome.storage.local.get = jest.fn(async (key) => ({ [key]: { timestamp: Date.now(), results: {}, contentMap: {} } }));
     chrome.storage.sync.get = jest.fn(async () => ({}));
     chrome.runtime.sendMessage = jest.fn(async () => undefined);
-    // Capture the style element before jsdom can fire its own load event.
+    // Hold back the stylesheet load listeners (and drop error listeners) so the test decides when the sheet has loaded.
     const held = [];
     const realAdd = HTMLStyleElement.prototype.addEventListener;
     HTMLStyleElement.prototype.addEventListener = function (type, listener) {

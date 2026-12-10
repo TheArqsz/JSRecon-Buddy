@@ -21,7 +21,7 @@ function effectiveContrast(selector) {
   return contrastRatio(`rgba(${r}, ${g}, ${b}, ${opacity})`, bg);
 }
 
-describe('popup.html (L)', () => {
+describe('popup.html', () => {
   test('document is lang="en" with a title', () => {
     expect(doc.documentElement.getAttribute('lang')).toBe('en');
     expect(doc.title).toBe('JS Recon Buddy');
@@ -32,7 +32,7 @@ describe('popup.html (L)', () => {
   });
 });
 
-describe('popup.css (L)', () => {
+describe('popup.css', () => {
   test('the slider shows a 2px visible focus outline when the toggle has keyboard focus', () => {
     const body = ruleBody(css, '#scan-toggle:focus-visible+.slider');
     expect(body).toBeDefined();

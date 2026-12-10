@@ -1,10 +1,4 @@
-/**
- * Minimal CSS rule parser for structural assertions in tests.
- * Returns a flat list of style rules, each tagged with the @media query
- * (if any) it was declared inside. Good enough for the stylesheets in this repo.
- * @param {string} css
- * @returns {Array<{selector: string, body: string, media: string|null}>}
- */
+/** Minimal flat rule parser; each rule is tagged with its @media query. Covers this repo's stylesheets only. */
 export function parseRules(css) {
   const clean = css.replace(/\/\*[\s\S]*?\*\//g, '');
   const rules = [];
@@ -36,37 +30,19 @@ export function parseRules(css) {
   return rules;
 }
 
-/**
- * Returns the declaration block of the first top-level rule whose selector list
- * matches exactly (whitespace-normalised).
- * @param {string} css
- * @param {string} selector
- * @param {string|null} [media=null] - Required @media query text, or null for top level.
- * @returns {string|undefined}
- */
+/** Declaration block of the first rule whose selector matches exactly; top level unless `media` is given. */
 export function ruleBody(css, selector, media = null) {
   const wanted = selector.replace(/\s+/g, ' ').trim();
   return parseRules(css).find((r) => r.selector === wanted && r.media === media)?.body;
 }
 
-/**
- * Reads a declaration value, e.g. declValue('color: #fff; font-size: 12px', 'font-size') === '12px'.
- * @param {string} body
- * @param {string} prop
- * @returns {string|undefined}
- */
+/** Last declared value of a property in a declaration block. */
 export function declValue(body, prop) {
   const matches = [...body.matchAll(new RegExp(`(?:^|[;\\s{])${prop}\\s*:\\s*([^;]+)`, 'g'))];
   return matches.length ? matches[matches.length - 1][1].trim() : undefined;
 }
 
-/**
- * Resolves a single var(--name) reference to its declared value in the given CSS.
- * Non-var values are returned unchanged.
- * @param {string} css
- * @param {string|undefined} value
- * @returns {string|undefined}
- */
+/** Resolves var(--name) to its declared value; non-var values pass through unchanged. */
 export function resolveVar(css, value) {
   if (!value) return value;
   const m = value.match(/^var\(\s*(--[\w-]+)\s*\)$/);

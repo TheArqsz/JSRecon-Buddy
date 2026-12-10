@@ -22,6 +22,7 @@
     --font-size-lg: 16px;
 
     --opacity-disabled: 0.6;
+    --opacity-muted: 0.8;
 
     --transition-fast: all 0.2s ease-in-out;
 }
@@ -236,7 +237,7 @@ label {
 #version-display {
     font-size: var(--font-size-vsm);
     color: var(--color-text-primary);
-    opacity: var(--opacity-disabled);
+    opacity: var(--opacity-muted);
     justify-self: start;
     cursor: default;
 }
@@ -262,7 +263,7 @@ label {
     color: var(--color-text-primary);
     justify-self: end;
     text-decoration: none;
-    opacity: var(--opacity-disabled);
+    opacity: var(--opacity-muted);
     transition: var(--transition-fast);
     white-space: nowrap;
 }
@@ -282,7 +283,7 @@ label {
     height: 20px;
     fill: var(--color-text-primary);
     transition: var(--transition-fast);
-    opacity: var(--opacity-disabled);
+    opacity: var(--opacity-muted);
 }
 
 .github-link:hover svg {
@@ -300,7 +301,7 @@ label {
     color: var(--color-notification);
     opacity: var(--opacity-disabled);
 
-    text-shadow: 0 0 3px var(--color-background);
+    text-shadow: 0 0 3px var(--color-bg-primary);
 
     transition: var(--transition-fast);
 }
@@ -346,6 +347,7 @@ label {
 
     transform: translateX(-50%);
 
+    opacity: 0;
     transition: opacity 0.3s ease, visibility 0.3s ease;
 }
 
@@ -477,8 +479,9 @@ input:checked+.slider {
     background-color: var(--color-accent);
 }
 
-input:focus-visible+.slider {
-    box-shadow: 0 0 1px var(--color-accent);
+#scan-toggle:focus-visible+.slider {
+    outline: 2px solid var(--color-accent);
+    outline-offset: 2px;
 }
 
 input:checked+.slider:before {

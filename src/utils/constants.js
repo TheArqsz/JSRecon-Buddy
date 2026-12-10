@@ -51,3 +51,9 @@ export const OFFSCREEN_IDLE_TIMEOUT_MS = 10 * 60 * 1000;
  * @type {number}
  */
 export const DEBOUNCE_DELAY_MS = 100;
+
+/**
+ * @description The maximum time a scan may run before its worker is terminated.
+ * @type {number}
+ */
+export const MAX_SCAN_TIME_MS = 30 * 1000;

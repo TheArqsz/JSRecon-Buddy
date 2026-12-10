@@ -70,7 +70,7 @@ jobs:
     outputs:
       tag: ${{ steps.changelog.outputs.tag }}
       skipped: ${{ steps.changelog.outputs.skipped }}
-      sha256: ${{ steps.package.outputs.sha256 }}
+      firefox_sha256: ${{ steps.package.outputs.firefox_sha256 }}
 
     steps:
       - name: Checkout tested revision
@@ -164,15 +164,22 @@ jobs:
 
           mkdir -p release
           cp -r src/ release/
-          cp manifest.json release/
-
+          jq 'del(.background.scripts)' manifest.json > release/manifest.json
           (
             cd release
             zip -r "../js-recon-buddy-${RELEASE_TAG}.zip" .
           )
 
           cp "js-recon-buddy-${RELEASE_TAG}.zip" js-recon-buddy.zip
-          echo "sha256=$(sha256sum js-recon-buddy.zip | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+
+          jq 'del(.background.service_worker)
+            | .permissions -= ["offscreen"]' manifest.json > release/manifest.json
+          (
+            cd release
+            zip -r ../js-recon-buddy-firefox.zip .
+          )
+          cp js-recon-buddy-firefox.zip "js-recon-buddy-firefox-${RELEASE_TAG}.zip"
+          echo "firefox_sha256=$(sha256sum js-recon-buddy-firefox.zip | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
 
       - name: Install Cosign
         if: ${{ steps.changelog.outputs.skipped == 'false' }}
@@ -192,6 +199,14 @@ jobs:
           cosign sign-blob --yes \
             --bundle js-recon-buddy.zip.sigstore.json \
             js-recon-buddy.zip
+
+          cosign sign-blob --yes \
+            --bundle js-recon-buddy-firefox.zip.sigstore.json \
+            js-recon-buddy-firefox.zip
+
+          cosign sign-blob --yes \
+            --bundle "js-recon-buddy-firefox-${RELEASE_TAG}.zip.sigstore.json" \
+            "js-recon-buddy-firefox-${RELEASE_TAG}.zip"
 
       - name: Verify release signatures
         if: ${{ steps.changelog.outputs.skipped == 'false' }}
@@ -214,6 +229,18 @@ jobs:
             --certificate-oidc-issuer "$OIDC_ISSUER" \
             js-recon-buddy.zip
 
+          cosign verify-blob \
+            --bundle js-recon-buddy-firefox.zip.sigstore.json \
+            --certificate-identity "$SIGNER_IDENTITY" \
+            --certificate-oidc-issuer "$OIDC_ISSUER" \
+            js-recon-buddy-firefox.zip
+
+          cosign verify-blob \
+            --bundle "js-recon-buddy-firefox-${RELEASE_TAG}.zip.sigstore.json" \
+            --certificate-identity "$SIGNER_IDENTITY" \
+            --certificate-oidc-issuer "$OIDC_ISSUER" \
+            "js-recon-buddy-firefox-${RELEASE_TAG}.zip"
+
       - name: Attest build provenance
         if: ${{ steps.changelog.outputs.skipped == 'false' }}
         uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
@@ -221,6 +248,8 @@ jobs:
           subject-path: |
             js-recon-buddy-${{ steps.changelog.outputs.tag }}.zip
             js-recon-buddy.zip
+            js-recon-buddy-firefox.zip
+            js-recon-buddy-firefox-${{ steps.changelog.outputs.tag }}.zip
 
       - name: Push release commit and tag atomically
         if: ${{ steps.changelog.outputs.skipped == 'false' }}
@@ -246,6 +275,10 @@ jobs:
             js-recon-buddy.zip
             js-recon-buddy-${{ steps.changelog.outputs.tag }}.zip.sigstore.json
             js-recon-buddy.zip.sigstore.json
+            js-recon-buddy-firefox.zip
+            js-recon-buddy-firefox.zip.sigstore.json
+            js-recon-buddy-firefox-${{ steps.changelog.outputs.tag }}.zip
+            js-recon-buddy-firefox-${{ steps.changelog.outputs.tag }}.zip.sigstore.json
           fail_on_unmatched_files: true
           draft: false
           tag_name: ${{ steps.changelog.outputs.tag }}
@@ -267,18 +300,18 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           RELEASE_TAG: ${{ needs.release.outputs.tag }}
-          ZIP_SHA256: ${{ needs.release.outputs.sha256 }}
+          ZIP_SHA256: ${{ needs.release.outputs.firefox_sha256 }}
         run: |
           set -euo pipefail
 
-          gh release download "$RELEASE_TAG" -p js-recon-buddy.zip --repo "$GITHUB_REPOSITORY"
-          echo "$ZIP_SHA256  js-recon-buddy.zip" | sha256sum -c -
+          gh release download "$RELEASE_TAG" -p js-recon-buddy-firefox.zip --repo "$GITHUB_REPOSITORY"
+          echo "$ZIP_SHA256  js-recon-buddy-firefox.zip" | sha256sum -c -
 
       - name: Publish to Firefox Add-on Store
         uses: wdzeng/firefox-addon@3184ee491b500e080885e046051366a4228c6e5d # v1
         with:
           addon-guid: '@jsrecon-buddy'
-          xpi-path: js-recon-buddy.zip
+          xpi-path: js-recon-buddy-firefox.zip
           self-hosted: false
           license: MIT
           jwt-issuer: ${{ secrets.FIREFOX_ISSUER }}

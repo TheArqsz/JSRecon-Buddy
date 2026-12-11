@@ -476,7 +476,7 @@ async function setIconAndState(tabId, state) {
       const tab = await chrome.tabs.get(tabId);
       if (tab && tab.url) {
         const pageKey = `${PASSIVE_SCAN_RESULT_PREFIX}|${tab.url}`;
-        await chrome.storage.local.set({ [pageKey]: { status: 'scanning' } });
+        await chrome.storage.local.set({ [pageKey]: { status: 'scanning', timestamp: Date.now() } });
       }
     } else {
       chrome.action.setIcon({ tabId, path: `${iconsPath}/icon-notfound-128.png` });
@@ -626,7 +626,7 @@ async function setInitialLoadingState(tabId, tab = null) {
     chrome.action.setBadgeText({ tabId, text: '...' });
     chrome.action.setBadgeBackgroundColor({ tabId, color: '#FDB813' });
     chrome.action.setTitle({ tabId, title: 'Page loading, preparing to scan...' });
-    await chrome.storage.local.set({ [storageKey]: { status: 'scanning' } });
+    await chrome.storage.local.set({ [storageKey]: { status: 'scanning', timestamp: Date.now() } });
 
   } catch (error) {
     if (error.message.includes('No tab with id')) return;
@@ -695,18 +695,15 @@ async function processScanQueue() {
 
   activeScans++;
   const { tabId, force } = scanQueue.shift();
+  let ownScanPromise = null;
 
   try {
     if (scansInProgress.has(tabId) && !force) {
-      activeScans--;
-      processScanQueue();
       return;
     }
 
     const tab = await chrome.tabs.get(tabId);
     if (!tab || !(await isScannable(tab.url))) {
-      activeScans--;
-      processScanQueue();
       return;
     }
 
@@ -716,8 +713,6 @@ async function processScanQueue() {
     if (scannedPages.has(sessionCacheKey) && !force) {
       const cachedScan = scannedPages.get(sessionCacheKey);
       await updateActionUI(tab.id, cachedScan.findingsCount);
-      activeScans--;
-      processScanQueue();
       return;
     }
 
@@ -734,8 +729,6 @@ async function processScanQueue() {
       }
       await updateActionUI(tab.id, findingsCount);
       scannedPages.set(sessionCacheKey, { findingsCount });
-      activeScans--;
-      processScanQueue();
       return;
     }
 
@@ -754,6 +747,7 @@ async function processScanQueue() {
       }
     })();
 
+    ownScanPromise = scanPromise;
     scansInProgress.set(tabId, scanPromise);
 
     await scanPromise;
@@ -763,7 +757,9 @@ async function processScanQueue() {
     }
     setIconAndState(tabId, 'idle').catch(() => { });
   } finally {
-    scansInProgress.delete(tabId);
+    if (ownScanPromise && scansInProgress.get(tabId) === ownScanPromise) {
+      scansInProgress.delete(tabId);
+    }
     activeScans--;
     processScanQueue();
   }

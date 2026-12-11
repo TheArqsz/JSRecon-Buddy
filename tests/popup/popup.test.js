@@ -125,12 +125,31 @@ describe('Popup UI and Logic', () => {
       const findingsCountSpan = document.getElementById('findings-count');
       findingsCountSpan.innerText = '(5)';
 
-      const storedData = { status: 'scanning' };
+      const storedData = { status: 'scanning', timestamp: Date.now() };
 
       renderContent(storedData, findingsList, true, true);
 
       expect(findingsList.textContent).toContain('Secret scanning in progress...');
       expect(findingsCountSpan.innerText).toBe('');
+    });
+
+    test('should treat a stale scanning marker as an interrupted scan with no result', () => {
+      const findingsList = document.getElementById('findings-list');
+      const storedData = { status: 'scanning', timestamp: Date.now() - 3 * 60 * 1000 };
+
+      renderContent(storedData, findingsList, true, true);
+
+      expect(findingsList.textContent).not.toContain('Secret scanning in progress...');
+      expect(findingsList.textContent).toContain('This page needs to be reloaded');
+    });
+
+    test('should treat a scanning marker without a timestamp as an interrupted scan with no result', () => {
+      const findingsList = document.getElementById('findings-list');
+
+      renderContent({ status: 'scanning' }, findingsList, true, true);
+
+      expect(findingsList.textContent).not.toContain('Secret scanning in progress...');
+      expect(findingsList.textContent).toContain('This page needs to be reloaded');
     });
 
     test('should render a finding card without location details if either line or column is missing', () => {

@@ -39,6 +39,7 @@ const scansInProgress = new Map();
  * @type {Set<number>}
  */
 const removedTabs = new Set();
+const pendingRescans = new Set();
 
 /**
  * @description A queue to hold pending network requests. Each item is an object
@@ -792,6 +793,7 @@ async function processScanQueue() {
 
   try {
     if (scansInProgress.has(tabId) && !force) {
+      pendingRescans.add(tabId);
       return;
     }
 
@@ -860,6 +862,9 @@ async function processScanQueue() {
   } finally {
     if (ownScanPromise && scansInProgress.get(tabId) === ownScanPromise) {
       scansInProgress.delete(tabId);
+      if (pendingRescans.delete(tabId) && !removedTabs.has(tabId)) {
+        triggerPassiveScan(tabId);
+      }
     }
     activeScans--;
     processScanQueue();
@@ -1212,6 +1217,7 @@ chrome.tabs.onRemoved.addListener((tabId) => {
   keysToDelete.forEach(key => scannedPages.delete(key));
 
   scansInProgress.delete(tabId);
+  pendingRescans.delete(tabId);
   removedTabs.add(tabId);
 });
 

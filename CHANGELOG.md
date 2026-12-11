@@ -1,3 +1,12 @@
+## [1.20.12](https://github.com/TheArqsz/JSRecon-Buddy/compare/v1.20.11...v1.20.12) (2026-12-11)
+
+
+### Bug Fixes
+
+* **background:** never leave a page stuck on "scanning" ([d3fdad7](https://github.com/TheArqsz/JSRecon-Buddy/commit/d3fdad77135195a978755c3ff71554b77c3591e9))
+* **background:** scan the new address after a mid-scan navigation ([624a152](https://github.com/TheArqsz/JSRecon-Buddy/commit/624a152d07181e0b6225b900d4ef400769a14920))
+* **scan:** run the Firefox passive scan on the shared engine ([3378aea](https://github.com/TheArqsz/JSRecon-Buddy/commit/3378aea060dd5bd38a51815764e40d0a17ec4ebc))
+
 ## [1.20.11](https://github.com/TheArqsz/JSRecon-Buddy/compare/v1.20.10...v1.20.11) (2026-12-11)
 
 

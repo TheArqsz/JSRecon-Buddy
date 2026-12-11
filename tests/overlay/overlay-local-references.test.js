@@ -4,7 +4,7 @@ import { importOverlay, waitFor, OVERLAY_ID, OVERLAY_HTML, ROOT } from '../helpe
 import { isBlockedHttpUrl } from '../../src/utils/urlPolicy.js';
 
 const PAGE = 'https://app.example.com/';
-const VENDOR = 'http://10.0.0.9/vendor.js';
+const VENDOR = 'https://10.0.0.9/vendor.js';
 const MAP = 'http://10.0.0.9/app.js.map';
 const SAFE_MAP = 'app.js.map';
 

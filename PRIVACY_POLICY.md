@@ -1,6 +1,6 @@
 # Privacy Policy for JS Recon Buddy
 
-> Last Updated: December 10, 2026
+> Last Updated: December 11, 2026
 
 Thank you for using JS Recon Buddy. This Privacy Policy is intended to be as simple and transparent as possible. Your privacy is a top priority, and this policy explains what data the extension interacts with and why certain permissions are necessary for it to function.
 
@@ -31,7 +31,8 @@ JS Recon Buddy requires certain permissions to provide its security analysis fea
 ## 3. Third-Party Services and Network Requests
 
 - **Version check:** the extension requests the [manifest.json](https://github.com/TheArqsz/JSRecon-Buddy) from the official GitHub repository to check for a new version. This is a read-only operation and sends no user data.
-- **Page analysis:** to scan a page, the extension fetches the external script URLs, source maps, and Next.js manifest URLs referenced by that page directly from the origins in those URLs. These requests are part of the scan and are visible to those servers (including your IP address); they do not include your stored scan results, settings, or browsing history.
+- **Page analysis:** to scan a page, the extension fetches the external script URLs, source maps, and Next.js manifest URLs referenced by that page directly from the origins in those URLs. These requests are part of the scan and are visible to those servers (including your IP address); they do not include your stored scan results, settings, or browsing history. On public pages, the extension does not request addresses written as loopback, private network or local hostnames, and it never requests known cloud metadata addresses. The check is based on the address as written, so a public hostname that resolves to a private address is still requested, and a redirect is followed once before its response is discarded.
+- **Optional source map guessing (disabled by default):** when enabled, the extension sends `HEAD` requests for `.map` files next to the page's scripts to check whether they exist, even if the page does not reference them. The same address restrictions apply.
 - **Optional NPM dependency-confusion check (disabled by default):** when enabled, the extension sends package names extracted from the scanned page to `https://registry.npmjs.org/` to check whether they exist publicly. Only the extracted package names are sent; no other page content, scan findings, secrets, or personal data are included.
 
 ## 4. Changes to This Privacy Policy

@@ -110,6 +110,7 @@ The scanner uses a set of regex patterns to identify and categorize potential se
 
 - JS Libraries - lists identified JavaScript libraries and their versions.
 - External and Inline Scripts - provides a complete inventory of all JavaScript sources loaded by the page, allowing you to view the content of any script in a formatted viewer.
+- Local/Private References - appears when something was blocked. From a public page, private-network addresses are listed instead of fetched. Cloud metadata addresses are never fetched, from any page. Local or private pages fetch private addresses as usual.
 
 
 

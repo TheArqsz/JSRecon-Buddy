@@ -669,6 +669,107 @@ describe('Background Script Logic', () => {
     });
   });
 
+  describe('URL policy enforcement', () => {
+    beforeEach(() => {
+      jest.useFakeTimers();
+      global.fetch = jest.fn();
+    });
+
+    test('blocks a private URL from a public page without fetching it', async () => {
+      await loadBackgroundScript();
+      const warn = jest.spyOn(console, 'warn').mockImplementation(() => {});
+      const { throttledFetch } = await import('../src/background.js');
+
+      const result = await throttledFetch('http://10.0.0.5/app.js', { pageUrl: 'https://app.example.com/' });
+
+      expect(result).toBeNull();
+      expect(global.fetch).not.toHaveBeenCalled();
+      expect(warn).toHaveBeenCalledTimes(1);
+      expect(warn.mock.calls[0][0]).toMatch(/^\[JS Recon Buddy\]/);
+    });
+
+    test('fetches a private URL from a private page', async () => {
+      await loadBackgroundScript();
+      global.fetch.mockResolvedValue({ ok: true, url: 'http://localhost/a.js', text: () => Promise.resolve('ok') });
+      const { throttledFetch } = await import('../src/background.js');
+
+      const promise = throttledFetch('http://localhost/a.js', { pageUrl: 'http://localhost:8000/' });
+      jest.runAllTimers();
+
+      expect(await promise).toBe('ok');
+      expect(global.fetch).toHaveBeenCalledTimes(1);
+    });
+
+    test('discards a text response that redirected to a blocked address', async () => {
+      await loadBackgroundScript();
+      const text = jest.fn(() => Promise.resolve('secret'));
+      const cancel = jest.fn(() => Promise.resolve());
+      global.fetch.mockResolvedValue({ ok: true, url: 'http://127.0.0.1/secret.js', text, body: { cancel } });
+      const { throttledFetch } = await import('../src/background.js');
+
+      const promise = throttledFetch('https://cdn.example.com/a.js', { pageUrl: 'https://app.example.com/' });
+      jest.runAllTimers();
+
+      expect(await promise).toBeNull();
+      expect(text).not.toHaveBeenCalled();
+      expect(cancel).toHaveBeenCalled();
+    });
+
+    test('CLASSIFY_URLS reports the final address of a redirect it discarded, once', async () => {
+      await loadBackgroundScript();
+      global.fetch.mockResolvedValue({ ok: true, url: 'http://127.0.0.1/secret.js', text: () => Promise.resolve('x'), body: null });
+      const { throttledFetch } = await import('../src/background.js');
+      const page = 'https://app.example.com/';
+
+      const promise = throttledFetch('https://cdn.example.com/a.js', { pageUrl: page });
+      jest.runAllTimers();
+      await promise;
+
+      const sendResponse = jest.fn();
+      messageListener({ type: 'CLASSIFY_URLS', urls: [] }, { tab: { url: page } }, sendResponse);
+      expect(sendResponse).toHaveBeenLastCalledWith(['http://127.0.0.1/secret.js']);
+
+      messageListener({ type: 'CLASSIFY_URLS', urls: [] }, { tab: { url: page } }, sendResponse);
+      expect(sendResponse).toHaveBeenLastCalledWith([]);
+    });
+
+    test('discards a response object that redirected to a blocked address', async () => {
+      await loadBackgroundScript();
+      global.fetch.mockResolvedValue({ ok: true, status: 200, url: 'http://169.254.169.254/latest/', body: null });
+      const { throttledFetch } = await import('../src/background.js');
+
+      const promise = throttledFetch('https://cdn.example.com/a.js', { pageUrl: 'https://app.example.com/', responseType: 'response' });
+      jest.runAllTimers();
+
+      expect(await promise).toBeNull();
+    });
+
+    test('discards a HEAD probe that redirected to a blocked address', async () => {
+      await loadBackgroundScript();
+      global.fetch.mockResolvedValue({ ok: true, status: 200, url: 'http://192.168.0.1/app.js.map', body: null });
+      const { throttledFetch } = await import('../src/background.js');
+
+      const promise = throttledFetch('https://cdn.example.com/app.js.map', {
+        method: 'HEAD', responseType: 'response', pageUrl: 'https://app.example.com/',
+      });
+      jest.runAllTimers();
+
+      expect(await promise).toBeNull();
+    });
+
+    test('FETCH_SCRIPTS takes the page from the sender tab, not from the request', async () => {
+      await loadBackgroundScript();
+      const sendResponse = jest.fn();
+
+      messageListener({ type: 'FETCH_SCRIPTS', urls: ['http://10.0.0.5/app.js'], pageUrl: 'http://localhost:8000/' },
+        { tab: { url: 'https://app.example.com/' } }, sendResponse);
+      await jest.runAllTimersAsync();
+
+      expect(global.fetch).not.toHaveBeenCalled();
+      expect(sendResponse).toHaveBeenCalledWith([]);
+    });
+  });
+
   describe('Throttled Fetch Logic', () => {
     beforeEach(() => {
       jest.useFakeTimers();
@@ -725,7 +826,7 @@ describe('Background Script Logic', () => {
       await loadBackgroundScript();
       const request = {
         type: 'FETCH_SCRIPTS',
-        urls: ['url1', 'url2', 'url3', 'url4', 'url5']
+        urls: ['https://cdn.example.com/1.js', 'https://cdn.example.com/2.js', 'https://cdn.example.com/3.js', 'https://cdn.example.com/4.js', 'https://cdn.example.com/5.js']
       };
       global.fetch.mockResolvedValue({ ok: true, text: () => Promise.resolve('content') });
 

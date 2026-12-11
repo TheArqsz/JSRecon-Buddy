@@ -1,6 +1,7 @@
 import { beforeEach, jest } from '@jest/globals';
 import * as utils from '../../src/utils/overlayUtils.js';
 import { getPatterns } from '../../src/utils/patterns.js';
+import { shannonEntropy as realShannonEntropy, getLineAndColumn as realGetLineAndColumn } from '../../src/utils/coreUtils.js';
 
 global.chrome = browser;
 
@@ -683,5 +684,137 @@ describe('showContextModal', () => {
     expect(document.getElementById('context-modal')).toBe(pageModal);
     expect(shadowRoot.querySelectorAll('#context-modal')).toHaveLength(1);
     expect(shadowRoot.getElementById('context-modal').textContent).toContain('second snippet');
+  });
+});
+
+describe('decodeText escape rules', () => {
+  test('leaves bare u00XX sequences alone (menu0041 is not an escape)', () => {
+    expect(utils.decodeText('menu0041')).toBe('menu0041');
+  });
+
+  test('leaves an escaped backslash alone (\\\\x41 stays)', () => {
+    expect(utils.decodeText('\\\\x41')).toBe('\\\\x41');
+  });
+
+  test('decodes escaped quotes and leaves escapes for backslash or control char alone', () => {
+    expect(utils.decodeText('\\x22')).toBe('"');
+    expect(utils.decodeText('\\x27')).toBe("'");
+    expect(utils.decodeText('\\x5c')).toBe('\\x5c');
+    expect(utils.decodeText('\\x0a')).toBe('\\x0a');
+  });
+
+  test('decodes \\x2f, \\u{2f} and \\/', () => {
+    expect(utils.decodeText('\\x2fadmin')).toBe('/admin');
+    expect(utils.decodeText('\\u{2f}admin')).toBe('/admin');
+    expect(utils.decodeText('https:\\/\\/api.example.com')).toBe('https://api.example.com');
+  });
+});
+
+describe('processScriptsAsync on escaped source', () => {
+  const realDeps = () => ({
+    shannonEntropy: realShannonEntropy,
+    getLineAndColumn: realGetLineAndColumn,
+    getDomainInfo: () => ({ currentHostname: 'app.example.com', baseDomain: 'example.com' }),
+  });
+
+  test('reports an endpoint at its original line and column after an earlier escape adds a line', async () => {
+    const code = 'const x = "%0A";\nconst y = fetch("\\x2fadmin");';
+    const patterns = { Endpoints: { regex: /(["'`])(\/(?!\/)[a-z0-9_?&=\/\-#.]*)\1/g, group: 2 } };
+    const scripts = [{ source: 's.js', code }];
+
+    const { results, contentMap } = await utils.processScriptsAsync(scripts, patterns, realDeps());
+
+    const occurrence = results.Endpoints.get('/admin')[0];
+    expect(occurrence).toMatchObject({
+      index: code.indexOf('"\\x2f'),
+      line: 2,
+      column: 17,
+      secretLength: 9,
+    });
+    expect(contentMap['s.js']).toBe(code);
+  });
+
+  test('reports the original length of a finding whose last character is an escape', async () => {
+    const code = 'key="ab\\x41";';
+    const patterns = { 'Potential Secrets': [{ regex: /key="([^"]+)"/g, group: 1, ruleEntropy: 0 }] };
+
+    const { results } = await utils.processScriptsAsync([{ source: 's.js', code }], patterns, realDeps());
+
+    const occurrence = results['Potential Secrets'].get('abA')[0];
+    expect(occurrence.index).toBe(0);
+    expect(occurrence.secretLength).toBe(6);
+    expect(code.slice(occurrence.index + 5, occurrence.index + 5 + occurrence.secretLength)).toBe('ab\\x41');
+  });
+
+  test('finds a subdomain inside an escaped URL', async () => {
+    const code = 'fetch("https:\\/\\/api.example.com\\/v1")';
+    const patterns = { Subdomains: { regex: /([a-z0-9-]*\.example\.com)/g, group: 1 } };
+
+    const { results } = await utils.processScriptsAsync([{ source: 's.js', code }], patterns, realDeps());
+
+    expect(results.Subdomains.get('api.example.com')[0]).toMatchObject({
+      index: code.indexOf('api.example.com'),
+      secretLength: 15,
+    });
+  });
+
+  test('finds the escaped URL host and endpoint with the real pattern set', async () => {
+    const realPatterns = getPatterns([]);
+    const deps = { ...realDeps(), getDomainInfo: () => ({ currentHostname: 'example.com', baseDomain: 'example.com' }) };
+
+    const urlCode = 'fetch("https:\\/\\/api.example.com\\/v1")';
+    const urlResults = (await utils.processScriptsAsync([{ source: 's.js', code: urlCode }], realPatterns, deps)).results;
+    const subdomain = urlResults.Subdomains.get('api.example.com')[0];
+    const hostStart = urlCode.indexOf('api.example.com');
+    expect(subdomain.secretLength).toBe(15);
+    expect(urlCode.slice(hostStart, hostStart + subdomain.secretLength)).toBe('api.example.com');
+
+    const pathCode = 'fetch("\\x2fadmin")';
+    const pathResults = (await utils.processScriptsAsync([{ source: 's.js', code: pathCode }], realPatterns, deps)).results;
+    const endpoint = pathResults.Endpoints.get('/admin')[0];
+    expect(pathCode.slice(endpoint.index + 1, endpoint.index + 1 + endpoint.secretLength)).toBe('\\x2fadmin');
+  });
+
+  test('finds a subdomain whose dot is an escape, with the original length', async () => {
+    const code = 'fetch("https:\\/\\/api\\x2eexample.com\\/v1")';
+    const patterns = { Subdomains: { regex: /([a-z0-9-]*\.example\.com)/g, group: 1 } };
+
+    const { results } = await utils.processScriptsAsync([{ source: 's.js', code }], patterns, realDeps());
+
+    expect(results.Subdomains.get('api.example.com')[0]).toMatchObject({
+      index: code.indexOf('api'),
+      secretLength: 18,
+    });
+  });
+});
+
+describe('processScriptsAsync on .NET-style escaped JSON', () => {
+  test('finds the endpoint and the secret inside escaped quotes at original positions', async () => {
+    // Assembled from parts so the repository contains no literal key.
+    const KEY = 'AKIA' + 'IOSFODNN7EXAMPLE';
+    const code = `var cfg = "{\\x22url\\x22:\\x22/api/users\\x22,\\x22key\\x22:\\x22${KEY}\\x22}";`;
+    const deps = {
+      shannonEntropy: realShannonEntropy,
+      getLineAndColumn: realGetLineAndColumn,
+      getDomainInfo: () => ({ currentHostname: 'example.com', baseDomain: 'example.com' }),
+    };
+    const patterns = {
+      Endpoints: { regex: /(["'`])(\/(?!\/)[a-z0-9_?&=\/\-#.]*)\1/g, group: 2 },
+      'Potential Secrets': [{ regex: /\b((?:AKIA)[A-Z2-7]{16})\b/g, group: 1, ruleEntropy: 0 }],
+    };
+
+    const { results } = await utils.processScriptsAsync([{ source: 's.js', code }], patterns, deps);
+
+    const endpoint = results.Endpoints.get('/api/users')[0];
+    expect(endpoint.index).toBe(code.indexOf('\\x22/api'));
+    expect(endpoint.secretLength).toBe('/api/users'.length);
+    expect(code.slice(endpoint.index, endpoint.index + 4 + 1)).toBe('\\x22/');
+
+    const secret = results['Potential Secrets'].get(KEY)[0];
+    expect(secret.index).toBe(code.indexOf(KEY));
+    expect(secret.secretLength).toBe(KEY.length);
+    expect(code.slice(code.indexOf(KEY), code.indexOf(KEY) + KEY.length)).toBe(KEY);
+    expect(secret.line).toBe(1);
+    expect(secret.column).toBe(code.indexOf(KEY) + 1);
   });
 });

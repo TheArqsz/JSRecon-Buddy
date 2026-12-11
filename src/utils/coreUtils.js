@@ -24,6 +24,9 @@ export function shannonEntropy(str) {
 }
 
 
+let lineStartsContent = null;
+let lineStarts = null;
+
 /**
  * Calculates the line and column number for a given character index in a string.
  * @param {string} content The full text content.
@@ -31,11 +34,14 @@ export function shannonEntropy(str) {
  * @returns {{line: number, column: number}}
  */
 export function getLineAndColumn(content, index) {
-  const textUpToIndex = content.substring(0, index);
-  const lines = textUpToIndex.split('\n');
-  const line = lines.length;
-  const column = lines[lines.length - 1].length + 1;
-  return { line, column };
+  if (content !== lineStartsContent) {
+    lineStarts = [0];
+    for (let i = content.indexOf('\n'); i !== -1; i = content.indexOf('\n', i + 1)) lineStarts.push(i + 1);
+    lineStartsContent = content;
+  }
+  const end = index === undefined ? content.length : Math.min(Math.max(Math.trunc(index) || 0, 0), content.length);
+  const line = upperBound(lineStarts, end);
+  return { line, column: end - lineStarts[line - 1] + 1 };
 }
 
 /**

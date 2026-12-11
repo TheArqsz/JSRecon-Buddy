@@ -109,8 +109,9 @@ The scanner uses a set of regex patterns to identify and categorize potential se
 > If it is a valid source map, the extension tries to deconstruct source files based on data there
 
 - JS Libraries - lists identified JavaScript libraries and their versions.
-- External and Inline Scripts - provides a complete inventory of all JavaScript sources loaded by the page, allowing you to view the content of any script in a formatted viewer.
+- External and Inline Scripts - provides a complete inventory of all JavaScript sources loaded by the page, including scripts inside open and closed shadow roots and same-site iframes, allowing you to view the content of any script in a formatted viewer.
 - Local/Private References - appears when something was blocked. From a public page, private-network addresses are listed instead of fetched. Cloud metadata addresses are never fetched, from any page. Local or private pages fetch private addresses as usual.
+- Other Frames - lists iframes on other sites. Their content is not read. Same-site iframes are scanned like the page, and their findings show the frame URL.
 
 
 

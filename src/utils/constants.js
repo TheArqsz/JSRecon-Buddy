@@ -58,3 +58,9 @@ export const DEBOUNCE_DELAY_MS = 100;
  * @type {number}
  */
 export const MAX_SCAN_TIME_MS = 30 * 1000;
+
+/**
+ * @description The maximum time a same-site frame may take to answer the page scrape.
+ * @type {number}
+ */
+export const MAX_FRAME_SCRAPE_TIME_MS = 3 * 1000;

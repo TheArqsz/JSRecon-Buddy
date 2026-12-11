@@ -339,39 +339,67 @@ describe('updateOverlayHeader', () => {
 });
 
 describe('gatherScripts', () => {
-  test('should gather inline, external, and main HTML content', async () => {
-    document.body.innerHTML = `
-            <script>console.log("inline");</script>
-            <script src="https://example.com/script.js"></script>
-        `;
-    browser.runtime.sendMessage.mockResolvedValue([{ source: 'https://example.com/script.js', code: 'external code' }]);
+  test('should take the page sources from the background and fetch the external scripts', async () => {
+    browser.runtime.sendMessage.mockReset();
+    browser.runtime.sendMessage
+      .mockResolvedValueOnce({
+        status: 'success',
+        scripts: [
+          { source: 'Inline Script #1', code: 'inline' },
+          { source: 'Main HTML Document (frame https://frame.example.com/f.html)', code: '<frame>' },
+        ],
+        externalScriptUrls: ['https://example.com/script.js'],
+        privateFrameUrls: ['http://127.0.0.1/'],
+        otherFrameUrls: ['https://ads.example.net/'],
+      })
+      .mockResolvedValueOnce([{ source: 'https://example.com/script.js', code: 'external code' }]);
 
-    const scripts = await utils.gatherScripts('<html>...</html>');
+    const result = await utils.gatherScripts('<html>...</html>');
 
-    expect(scripts).toHaveLength(3);
-    expect(scripts[0].source).toBe('Inline Script #1');
-    expect(scripts[1].source).toBe('https://example.com/script.js');
-    expect(scripts[2].source).toBe('Main HTML Document');
+    expect(browser.runtime.sendMessage).toHaveBeenNthCalledWith(1, { type: 'GET_PAGE_SOURCES' });
+    expect(browser.runtime.sendMessage).toHaveBeenNthCalledWith(2, {
+      type: 'FETCH_SCRIPTS',
+      urls: ['https://example.com/script.js'],
+    });
+    expect(result.scripts.map(s => s.source)).toEqual([
+      'Inline Script #1',
+      'Main HTML Document (frame https://frame.example.com/f.html)',
+      'https://example.com/script.js',
+      'Main HTML Document',
+    ]);
+    expect(result.externalScriptUrls).toEqual(['https://example.com/script.js']);
+    expect(result.privateFrameUrls).toEqual(['http://127.0.0.1/']);
+    expect(result.otherFrameUrls).toEqual(['https://ads.example.net/']);
   });
 
-  test('should log a warning if chrome.runtime.sendMessage is not available', async () => {
+  test('should log a warning and keep only the main HTML if chrome.runtime.sendMessage is not available', async () => {
     const originalSendMessage = chrome.runtime.sendMessage;
     chrome.runtime.sendMessage = undefined;
 
     const consoleSpy = jest.spyOn(console, 'warn').mockImplementation(() => { });
-    document.body.innerHTML = `<script src="https://example.com/script.js"></script>`;
 
-    const scripts = await utils.gatherScripts('<html></html>');
+    const result = await utils.gatherScripts('<html></html>');
 
     expect(consoleSpy).toHaveBeenCalledWith(
       "[JS Recon Buddy] Cannot fetch external scripts: chrome.runtime.sendMessage is not available."
     );
-
-    const externalScripts = scripts.filter(s => s.source.startsWith('http'));
-    expect(externalScripts.length).toBe(0);
+    expect(result.scripts.map(s => s.source)).toEqual(['Main HTML Document']);
 
     consoleSpy.mockRestore();
     chrome.runtime.sendMessage = originalSendMessage;
+  });
+});
+
+describe('isLocalSource', () => {
+  test.each([
+    ['HTML Document', true],
+    ['Inline Script #2', true],
+    ['Inline Script #1 (frame https://f.example.com/)', true],
+    ['Main HTML Document', true],
+    ['Main HTML Document (frame https://f.example.com/)', true],
+    ['https://cdn.example.com/app.js', false],
+  ])('%s is local: %s', (source, expected) => {
+    expect(utils.isLocalSource(source)).toBe(expected);
   });
 });
 

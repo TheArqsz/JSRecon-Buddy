@@ -22,6 +22,7 @@ beforeEach(() => {
   chrome.storage.local.get = jest.fn(async () => ({}));
   chrome.storage.sync.get = jest.fn(async (defaults) => defaults);
   chrome.runtime.sendMessage = jest.fn(async (msg) => {
+    if (msg.type === 'GET_PAGE_SOURCES') return { status: 'success', scripts: [], externalScriptUrls: [VENDOR], privateFrameUrls: [], otherFrameUrls: [] };
     if (msg.type === 'FETCH_SCRIPTS') return [];
     if (msg.type === 'CLASSIFY_URLS') return msg.urls.filter((url) => isBlockedHttpUrl(url, PAGE));
     return undefined;

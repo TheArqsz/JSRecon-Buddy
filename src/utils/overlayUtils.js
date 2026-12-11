@@ -205,39 +205,33 @@ export function updateOverlayHeader(statusElement, titleText, scanType = 'else')
  * @property {string} code - The actual script or HTML code as a string.
  */
 
-/**
- * Gathers script content from the page for analysis and combines it with the provided HTML.
- * This includes inline scripts and external scripts (fetched via the background service worker).
- * @param {string} mainHtml The full current DOM as an HTML string, passed from the caller.
- * @returns {Promise<ScriptContent[]>} A promise that resolves to an array of content objects.
- */
+/** True for page-local source names (HTML or inline scripts), false for script URLs. */
+export function isLocalSource(source) {
+  return source === "HTML Document" || source.startsWith("Inline Script") || source.startsWith("Main HTML Document");
+}
+
+/** Gathers page sources from the background, fetches external scripts, and adds the main HTML. */
 export async function gatherScripts(mainHtml) {
-  const inlineScripts = Array.from(
-    document.querySelectorAll("script:not([src])"),
-  ).map((el, idx) => ({
-    source: `Inline Script #${idx + 1}`,
-    code: el.innerHTML,
-  }));
-
-  const externalScriptUrls = Array.from(
-    document.querySelectorAll("script[src]"),
-  ).map((tag) => tag.src);
-
-  let externalScripts = [];
-  if (chrome.runtime && chrome.runtime.sendMessage) {
-    externalScripts = await chrome.runtime.sendMessage({
-      type: "FETCH_SCRIPTS",
-      urls: externalScriptUrls,
-    });
-  } else {
+  const canMessage = !!(chrome.runtime && chrome.runtime.sendMessage);
+  if (!canMessage) {
     console.warn("[JS Recon Buddy] Cannot fetch external scripts: chrome.runtime.sendMessage is not available.");
   }
+  const page = (canMessage && (await chrome.runtime.sendMessage({ type: "GET_PAGE_SOURCES" }))) || {};
+  const externalScriptUrls = page.externalScriptUrls ?? [];
+  const externalScripts = canMessage && externalScriptUrls.length > 0
+    ? await chrome.runtime.sendMessage({ type: "FETCH_SCRIPTS", urls: externalScriptUrls })
+    : [];
 
-  return [
-    ...inlineScripts,
-    ...externalScripts.filter(Boolean),
-    { source: "Main HTML Document", code: mainHtml },
-  ];
+  return {
+    scripts: [
+      ...(page.scripts ?? []),
+      ...(externalScripts ?? []).filter(Boolean),
+      { source: "Main HTML Document", code: mainHtml },
+    ],
+    externalScriptUrls,
+    privateFrameUrls: page.privateFrameUrls ?? [],
+    otherFrameUrls: page.otherFrameUrls ?? [],
+  };
 }
 
 /**
@@ -401,9 +395,7 @@ export async function processScriptsAsync(scripts, patterns, dependencies, onPro
       }
     }
 
-    const isInline = script.source.startsWith('Inline Script') || script.source === "Main HTML Document";
-
-    if (hasFindings || isInline) {
+    if (hasFindings || isLocalSource(script.source)) {
       contentMap[script.source] = originalCode;
     } else {
       contentMap[script.source] = null;

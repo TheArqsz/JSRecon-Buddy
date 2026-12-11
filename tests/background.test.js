@@ -125,6 +125,9 @@ describe('Background Script Logic', () => {
 
   const loadBackgroundScript = async (mocks) => {
     jest.unstable_mockModule('../src/utils/coreUtils.js', () => ({
+      escapeHTML: jest.fn(),
+      matchAllWithTimeout: jest.fn(),
+      decodeWithOriginalMap: jest.fn(),
       isScannable: jest.fn().mockResolvedValue(true),
       isScanningGloballyEnabled: jest.fn().mockResolvedValue(true),
       isPassiveScanningEnabled: jest.fn().mockResolvedValue(true),
@@ -156,6 +159,9 @@ describe('Background Script Logic', () => {
   describe('Event Listeners', () => {
     test('onUpdated listener should trigger initial loading state for a scannable page', async () => {
       jest.unstable_mockModule('../src/utils/coreUtils.js', () => ({
+      escapeHTML: jest.fn(),
+      matchAllWithTimeout: jest.fn(),
+      decodeWithOriginalMap: jest.fn(),
         isScannable: jest.fn().mockResolvedValue(true),
         isScanningGloballyEnabled: jest.fn().mockResolvedValue(true),
         isPassiveScanningEnabled: jest.fn().mockResolvedValue(true),
@@ -193,6 +199,9 @@ describe('Background Script Logic', () => {
 
     test('onUpdated listener should set disabled icon if passive scanning is off', async () => {
       jest.unstable_mockModule('../src/utils/coreUtils.js', () => ({
+      escapeHTML: jest.fn(),
+      matchAllWithTimeout: jest.fn(),
+      decodeWithOriginalMap: jest.fn(),
         isScannable: jest.fn().mockResolvedValue(true),
         isScanningGloballyEnabled: jest.fn().mockResolvedValue(true),
         isPassiveScanningEnabled: jest.fn().mockResolvedValue(false),
@@ -228,6 +237,9 @@ describe('Background Script Logic', () => {
 
     test('onUpdated listener should do nothing if the URL is not scannable', async () => {
       jest.unstable_mockModule('../src/utils/coreUtils.js', () => ({
+      escapeHTML: jest.fn(),
+      matchAllWithTimeout: jest.fn(),
+      decodeWithOriginalMap: jest.fn(),
         isScannable: jest.fn().mockResolvedValue(false),
         isScanningGloballyEnabled: jest.fn().mockResolvedValue(true),
         isPassiveScanningEnabled: jest.fn().mockResolvedValue(true),
@@ -260,6 +272,9 @@ describe('Background Script Logic', () => {
 
     test('onRemoved listener should trigger cleanup logic', async () => {
       jest.unstable_mockModule('../src/utils/coreUtils.js', () => ({
+      escapeHTML: jest.fn(),
+      matchAllWithTimeout: jest.fn(),
+      decodeWithOriginalMap: jest.fn(),
         isScannable: jest.fn().mockResolvedValue(true),
         isScanningGloballyEnabled: jest.fn().mockResolvedValue(true),
         isPassiveScanningEnabled: jest.fn().mockResolvedValue(true),
@@ -323,6 +338,9 @@ describe('Background Script Logic', () => {
       cacheMap.set('2|https://other.com', { findingsCount: 2 });
 
       jest.unstable_mockModule('../src/utils/coreUtils.js', () => ({
+      escapeHTML: jest.fn(),
+      matchAllWithTimeout: jest.fn(),
+      decodeWithOriginalMap: jest.fn(),
         isScannable: jest.fn().mockResolvedValue(true),
         isScanningGloballyEnabled: jest.fn().mockResolvedValue(true),
         isPassiveScanningEnabled: jest.fn().mockResolvedValue(true),
@@ -350,6 +368,9 @@ describe('Background Script Logic', () => {
   describe('Message Handling', () => {
     beforeEach(async () => {
       jest.unstable_mockModule('../src/utils/coreUtils.js', () => ({
+      escapeHTML: jest.fn(),
+      matchAllWithTimeout: jest.fn(),
+      decodeWithOriginalMap: jest.fn(),
         isScannable: jest.fn().mockResolvedValue(true),
         isScanningGloballyEnabled: jest.fn().mockResolvedValue(true),
         isPassiveScanningEnabled: jest.fn().mockResolvedValue(true),
@@ -605,6 +626,9 @@ describe('Background Script Logic', () => {
   describe('Caching and State Logic', () => {
     beforeEach(async () => {
       jest.unstable_mockModule('../src/utils/coreUtils.js', () => ({
+      escapeHTML: jest.fn(),
+      matchAllWithTimeout: jest.fn(),
+      decodeWithOriginalMap: jest.fn(),
         isScannable: jest.fn().mockResolvedValue(true),
         isScanningGloballyEnabled: jest.fn().mockResolvedValue(true),
         isPassiveScanningEnabled: jest.fn().mockResolvedValue(true),
@@ -948,21 +972,276 @@ describe('Background Script Logic', () => {
     });
   });
 
-  describe('Injected Function: scrapePageContent', () => {
-    const scrapePageContent = () => {
-      const scripts = Array.from(document.scripts);
-      const inlineScripts = scripts
-        .filter(script => !script.src)
-        .map(script => script.textContent);
-      const externalScripts = scripts
-        .filter(script => script.src)
-        .map(script => script.src);
-      return {
-        html: document.documentElement.outerHTML,
-        inlineScripts,
-        externalScripts,
-      };
+  describe('GET_PAGE_SOURCES', () => {
+    const TOP = 'https://app.example.com/index.html';
+    const topPage = {
+      href: TOP,
+      html: '<html></html>',
+      inlineScripts: ['console.log("top");'],
+      externalScripts: ['https://app.example.com/top.js'],
     };
+    const framePage = (href, inlineScripts = ['frame();'], externalScripts = []) => ({
+      href,
+      html: '<frame></frame>',
+      inlineScripts,
+      externalScripts,
+    });
+    const FRAME_URL = 'https://cdn.app.example.com/frame.html';
+    let sendResponse;
+
+    beforeEach(() => {
+      jest.useRealTimers();
+      sendResponse = jest.fn();
+      globalThis.chrome.webNavigation.getAllFrames = jest.fn().mockResolvedValue([]);
+    });
+
+    afterEach(() => {
+      delete globalThis.chrome.webNavigation.getAllFrames;
+      global.chrome.scripting.executeScript.mockReset();
+    });
+
+    const request = () => messageListener({ type: 'GET_PAGE_SOURCES' }, { tab: { id: 7, url: TOP } }, sendResponse);
+
+    test('reads the sender tab and returns the top page scripts, not request data', async () => {
+      await loadBackgroundScript();
+      global.chrome.scripting.executeScript.mockResolvedValue([{ result: topPage }]);
+
+      expect(request()).toBe(true);
+      await poll(() => expect(sendResponse).toHaveBeenCalled());
+
+      expect(global.chrome.scripting.executeScript).toHaveBeenCalledWith(expect.objectContaining({ target: { tabId: 7 }, args: [false, true] }));
+      const response = sendResponse.mock.calls[0][0];
+      expect(response.status).toBe('success');
+      expect(response.scripts).toEqual([{ source: 'Inline Script #1', code: 'console.log("top");' }]);
+      expect(response.externalScriptUrls).toEqual(['https://app.example.com/top.js']);
+    });
+
+    test('a same-site frame is injected by its frame id and its scripts carry the frame URL', async () => {
+      await loadBackgroundScript();
+      globalThis.chrome.webNavigation.getAllFrames.mockResolvedValue([
+        { frameId: 0, parentFrameId: -1, url: TOP },
+        { frameId: 3, parentFrameId: 0, url: FRAME_URL },
+      ]);
+      global.chrome.scripting.executeScript.mockImplementation(async ({ target }) => (
+        target.frameIds
+          ? [{ frameId: 3, result: framePage(FRAME_URL, ['frame();'], ['https://app.example.com/top.js', 'https://cdn.app.example.com/f.js']) }]
+          : [{ result: topPage }]
+      ));
+
+      request();
+      await poll(() => expect(sendResponse).toHaveBeenCalled());
+
+      expect(global.chrome.scripting.executeScript).toHaveBeenCalledWith(expect.objectContaining({ target: { tabId: 7, frameIds: [3] } }));
+      const response = sendResponse.mock.calls[0][0];
+      expect(response.scripts).toEqual([
+        { source: 'Inline Script #1', code: 'console.log("top");' },
+        { source: `Main HTML Document (frame ${FRAME_URL})`, code: '<frame></frame>' },
+        { source: `Inline Script #1 (frame ${FRAME_URL})`, code: 'frame();' },
+      ]);
+      expect(response.externalScriptUrls).toEqual(['https://app.example.com/top.js', 'https://cdn.app.example.com/f.js']);
+    });
+
+    test('a frame that navigated to another site before injection is dropped', async () => {
+      await loadBackgroundScript();
+      globalThis.chrome.webNavigation.getAllFrames.mockResolvedValue([
+        { frameId: 0, parentFrameId: -1, url: TOP },
+        { frameId: 3, parentFrameId: 0, url: FRAME_URL },
+      ]);
+      global.chrome.scripting.executeScript.mockImplementation(async ({ target }) => (
+        target.frameIds
+          ? [{ frameId: 3, result: framePage('https://evil.example.net/') }]
+          : [{ result: topPage }]
+      ));
+
+      request();
+      await poll(() => expect(sendResponse).toHaveBeenCalled());
+
+      const response = sendResponse.mock.calls[0][0];
+      expect(response.scripts.map(s => s.source)).toEqual(['Inline Script #1']);
+    });
+
+    test('a frame that does not answer within 3 seconds is dropped without failing the scan', async () => {
+      jest.useFakeTimers();
+      try {
+        await loadBackgroundScript();
+        globalThis.chrome.webNavigation.getAllFrames.mockResolvedValue([
+          { frameId: 0, parentFrameId: -1, url: TOP },
+          { frameId: 3, parentFrameId: 0, url: FRAME_URL },
+        ]);
+        global.chrome.scripting.executeScript.mockImplementation(async ({ target }) => (
+          target.frameIds ? new Promise(() => { }) : [{ result: topPage }]
+        ));
+
+        request();
+        await jest.advanceTimersByTimeAsync(3000);
+
+        expect(sendResponse).toHaveBeenCalledTimes(1);
+        const response = sendResponse.mock.calls[0][0];
+        expect(response.status).toBe('success');
+        expect(response.scripts).toEqual([{ source: 'Inline Script #1', code: 'console.log("top");' }]);
+      } finally {
+        jest.useRealTimers();
+      }
+    });
+
+    test('when listing frames fails, only the top page is scanned', async () => {
+      await loadBackgroundScript();
+      globalThis.chrome.webNavigation.getAllFrames.mockRejectedValue(new Error('no frames'));
+      global.chrome.scripting.executeScript.mockResolvedValue([{ result: topPage }]);
+
+      request();
+      await poll(() => expect(sendResponse).toHaveBeenCalled());
+
+      expect(global.chrome.scripting.executeScript).toHaveBeenCalledTimes(1);
+      expect(sendResponse.mock.calls[0][0].scripts).toEqual([{ source: 'Inline Script #1', code: 'console.log("top");' }]);
+    });
+
+    test('frames with the same URL get distinct source names', async () => {
+      await loadBackgroundScript();
+      globalThis.chrome.webNavigation.getAllFrames.mockResolvedValue([
+        { frameId: 0, parentFrameId: -1, url: TOP },
+        { frameId: 1, parentFrameId: 0, url: 'about:srcdoc' },
+        { frameId: 2, parentFrameId: 0, url: 'about:srcdoc' },
+      ]);
+      global.chrome.scripting.executeScript.mockImplementation(async ({ target }) => (
+        target.frameIds
+          ? [{ frameId: target.frameIds[0], result: framePage('about:srcdoc', [`frame${target.frameIds[0]}();`]) }]
+          : [{ result: topPage }]
+      ));
+
+      request();
+      await poll(() => expect(sendResponse).toHaveBeenCalled());
+
+      expect(sendResponse.mock.calls[0][0].scripts.map(s => s.source)).toEqual([
+        'Inline Script #1',
+        'Main HTML Document (frame about:srcdoc)',
+        'Inline Script #1 (frame about:srcdoc)',
+        'Main HTML Document (frame about:srcdoc #2)',
+        'Inline Script #1 (frame about:srcdoc #2)',
+      ]);
+    });
+
+    test('a long frame URL is cut to 100 characters in its source name', async () => {
+      await loadBackgroundScript();
+      const longUrl = `data:text/html,${'a'.repeat(300)}`;
+      globalThis.chrome.webNavigation.getAllFrames.mockResolvedValue([
+        { frameId: 0, parentFrameId: -1, url: TOP },
+        { frameId: 1, parentFrameId: 0, url: longUrl },
+      ]);
+      global.chrome.scripting.executeScript.mockImplementation(async ({ target }) => (
+        target.frameIds
+          ? [{ frameId: 1, result: framePage(longUrl, ['frame();']) }]
+          : [{ result: topPage }]
+      ));
+
+      request();
+      await poll(() => expect(sendResponse).toHaveBeenCalled());
+
+      const sources = sendResponse.mock.calls[0][0].scripts.map(s => s.source);
+      expect(sources).toContain(`Inline Script #1 (frame ${longUrl.slice(0, 100)})`);
+    });
+
+    test('a failing top page injection answers with an error', async () => {
+      await loadBackgroundScript();
+      global.chrome.scripting.executeScript.mockRejectedValue(new Error('Cannot access contents of the page'));
+
+      request();
+      await poll(() => expect(sendResponse).toHaveBeenCalled());
+
+      expect(sendResponse.mock.calls[0][0]).toEqual({ status: 'error', message: 'Cannot access contents of the page' });
+    });
+  });
+
+  describe('Injected Function: scrapePageContent', () => {
+    let scrapePageContent;
+
+    beforeEach(async () => {
+      await loadBackgroundScript();
+      ({ scrapePageContent } = await import('../src/background.js'));
+    });
+
+    afterEach(() => {
+      delete globalThis.chrome.dom;
+      document.body.innerHTML = '';
+    });
+
+    test('returns the page URL and scripts from open and closed shadow roots after document scripts', () => {
+      document.body.innerHTML = `
+        <script>console.log("light");</script>
+        <div id="open-host"></div>
+        <closed-host id="closed-host"></closed-host>
+      `;
+      const openRoot = document.getElementById('open-host').attachShadow({ mode: 'open' });
+      openRoot.innerHTML = `<script>console.log("open");</script>`;
+      const closedHost = document.getElementById('closed-host');
+      const closedRoot = closedHost.attachShadow({ mode: 'closed' });
+      closedRoot.innerHTML = `<script src="https://example.com/closed.js"></script>`;
+      globalThis.chrome.dom = { openOrClosedShadowRoot: (el) => el.shadowRoot ?? (el.id === 'closed-host' ? closedRoot : null) };
+
+      const result = scrapePageContent();
+
+      expect(result.href).toBe(location.href);
+      expect(result.inlineScripts).toEqual(['console.log("light");', 'console.log("open");']);
+      expect(result.externalScripts).toEqual(['https://example.com/closed.js']);
+    });
+
+    test('an inline SVG is skipped, because the shadow-root lookup only accepts HTML elements', () => {
+      document.body.innerHTML = `<svg><circle r="1"></circle></svg><script>console.log("after svg");</script>`;
+      globalThis.chrome.dom = {
+        openOrClosedShadowRoot: (el) => {
+          if (!(el instanceof HTMLElement)) {
+            throw new TypeError('Failed to execute openOrClosedShadowRoot: parameter 1 is not of type HTMLElement');
+          }
+          return null;
+        },
+      };
+
+      expect(scrapePageContent().inlineScripts).toEqual(['console.log("after svg");']);
+    });
+
+    test('the closed-root lookup runs only for custom elements without an open root', () => {
+      document.body.innerHTML = `<div id="plain"></div><span></span><my-widget id="custom"></my-widget>`;
+      const lookup = jest.fn(() => null);
+      globalThis.chrome.dom = { openOrClosedShadowRoot: lookup };
+
+      scrapePageContent();
+
+      expect(lookup).toHaveBeenCalledTimes(1);
+      expect(lookup.mock.calls[0][0].id).toBe('custom');
+    });
+
+    test('an open root on a plain div is found without the closed-root lookup', () => {
+      document.body.innerHTML = `<div id="plain"></div>`;
+      document.getElementById('plain').attachShadow({ mode: 'open' }).innerHTML = `<script>console.log("div open");</script>`;
+      globalThis.chrome.dom = { openOrClosedShadowRoot: jest.fn(() => null) };
+
+      expect(scrapePageContent().inlineScripts).toEqual(['console.log("div open");']);
+      expect(globalThis.chrome.dom.openOrClosedShadowRoot).not.toHaveBeenCalled();
+    });
+
+    test('omits the HTML when asked not to return it', () => {
+      document.body.innerHTML = `<p>hi</p>`;
+
+      expect(scrapePageContent(false).html).toBe('');
+      expect(scrapePageContent().html).toContain('<p>hi</p>');
+    });
+
+    test('walks nested shadow roots', () => {
+      document.body.innerHTML = `<div id="outer"></div>`;
+      const outerRoot = document.getElementById('outer').attachShadow({ mode: 'open' });
+      outerRoot.innerHTML = `<div id="inner"></div>`;
+      const innerRoot = outerRoot.getElementById('inner').attachShadow({ mode: 'open' });
+      innerRoot.innerHTML = `<script>console.log("deep");</script>`;
+
+      expect(scrapePageContent().inlineScripts).toEqual(['console.log("deep");']);
+    });
+
+    test('falls back to el.shadowRoot when chrome.dom is unavailable', () => {
+      document.body.innerHTML = `<div id="host"></div>`;
+      document.getElementById('host').attachShadow({ mode: 'open' }).innerHTML = `<script>console.log("fallback");</script>`;
+
+      expect(scrapePageContent().inlineScripts).toEqual(['console.log("fallback");']);
+    });
 
     test('should correctly separate inline and external scripts from the DOM', () => {
       document.documentElement.innerHTML = `
@@ -1131,6 +1410,7 @@ describe('Background Script Logic', () => {
     });
 
     afterEach(() => {
+      delete global.chrome.webNavigation.getAllFrames;
       consoleSpy.log.mockRestore();
       consoleSpy.warn.mockRestore();
       chrome.tabs.get.mockReset().mockResolvedValue({ id: 1, url: 'https://example.com' });
@@ -1139,6 +1419,29 @@ describe('Background Script Logic', () => {
       chrome.storage.local.set.mockReset().mockResolvedValue();
       chrome.storage.local.remove.mockReset().mockResolvedValue();
       chrome.runtime.sendMessage.mockReset();
+    });
+
+    test('a passive scan sends only the top page sources, not its frames', async () => {
+      const FRAME = `${PAGE}frame.html`;
+      global.chrome.webNavigation.getAllFrames = jest.fn().mockResolvedValue([
+        { frameId: 0, parentFrameId: -1, url: PAGE },
+        { frameId: 4, parentFrameId: 0, url: FRAME },
+      ]);
+      chrome.scripting.executeScript.mockImplementation(async ({ target }) => (
+        target.frameIds
+          ? [{ frameId: 4, result: { href: FRAME, html: '<f></f>', inlineScripts: ['frame();'], externalScripts: [] } }]
+          : [{ result: { href: PAGE, html: '<html></html>', inlineScripts: ['top();'], externalScripts: [] } }]
+      ));
+      let sent;
+      chrome.runtime.sendMessage.mockImplementation(async message => {
+        if (message.type === 'scanContent') sent = message.allContentSources;
+        return message.type === 'scanContent' ? { status: 'success', data: [] } : undefined;
+      });
+
+      await settleScan();
+
+      expect(global.chrome.webNavigation.getAllFrames).not.toHaveBeenCalled();
+      expect(sent.map(s => s.source)).toEqual(['HTML Document', 'Inline Script #1']);
     });
 
     test('a failed executeScript leaves an unavailable marker instead of scanning', async () => {

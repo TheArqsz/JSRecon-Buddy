@@ -24,6 +24,7 @@
       setCachedResults,
       updateOverlayHeader,
       gatherScripts,
+      isLocalSource,
       processScriptsAsync,
       getDomainInfo,
       generateFileTreeHTML,
@@ -119,7 +120,7 @@
       );
 
       const mainHTML = getDOMAsText();
-      const allScripts = await gatherScripts(mainHTML);
+      const { scripts: allScripts, externalScriptUrls, privateFrameUrls, otherFrameUrls } = await gatherScripts(mainHTML);
 
       const progressBarHTML = `
         <div class="progress-container">
@@ -329,11 +330,13 @@
         }
         delete results['Potential NPM Packages'];
 
-        const tagUrls = Array.from(document.querySelectorAll('script[src]'), (tag) => tag.src);
-        const blockedUrls = new Set(await chrome.runtime.sendMessage({
-          type: 'CLASSIFY_URLS',
-          urls: [...tagUrls, ...(results['Source Maps']?.keys() ?? []), ...(manifestUrl ? [manifestUrl] : [])]
-        }) ?? []);
+        const blockedUrls = new Set([
+          ...(await chrome.runtime.sendMessage({
+            type: 'CLASSIFY_URLS',
+            urls: [...externalScriptUrls, ...(results['Source Maps']?.keys() ?? []), ...(manifestUrl ? [manifestUrl] : [])]
+          }) ?? []),
+          ...privateFrameUrls,
+        ]);
         if (results['Source Maps']) {
           for (const url of results['Source Maps'].keys()) {
             if (blockedUrls.has(url)) results['Source Maps'].delete(url);
@@ -341,6 +344,9 @@
         }
         if (blockedUrls.size > 0) {
           results['Local/Private References'] = new Map([...blockedUrls].map((url) => [url, []]));
+        }
+        if (otherFrameUrls.length > 0) {
+          results['Other Frames'] = new Map(otherFrameUrls.map((url) => [url, []]));
         }
 
         const key = getCacheKey(CACHE_KEY_PREFIX, window.location.href);
@@ -479,11 +485,9 @@
         expButton.disabled = false;
       }
 
-      const externalScriptUrls = Object.keys(contentMap).filter(key =>
-        key !== 'Main HTML Document' && !key.startsWith('Inline Script')
-      );
-      if (externalScriptUrls.length > 0) {
-        const externalScriptsMap = new Map(externalScriptUrls.map(url => [url, []]));
+      const externalScriptKeys = Object.keys(contentMap).filter(key => !isLocalSource(key));
+      if (externalScriptKeys.length > 0) {
+        const externalScriptsMap = new Map(externalScriptKeys.map(url => [url, []]));
         results['External Scripts'] = externalScriptsMap;
       }
 
@@ -656,6 +660,11 @@
           key: "Local/Private References",
           title: "[!] Local/Private References",
           copySelector: "details > ul > li",
+        },
+        {
+          key: "Other Frames",
+          title: "[?] Other Frames",
+          copySelector: "details > ul > li > a",
         },
         {
           key: "Inline Scripts",
@@ -1162,6 +1171,14 @@
           }
           ul.appendChild(li);
         });
+      } else if (title.includes("Other Frames")) {
+        findingsMap.forEach((_, item) => {
+          const li = createElement("li");
+          const link = createSecureLink(item, item);
+          if (link) link.classList.add("frame-link");
+          li.appendChild(link || createText(item));
+          ul.appendChild(li);
+        });
       } else if (title.includes("Local/Private References")) {
         findingsMap.forEach((_, item) => {
           ul.appendChild(createElement("li", "", item));
@@ -1217,8 +1234,7 @@
 
       uniqueOccurrences.forEach(({ source, index, secretLength, line, column }) => {
         const occurrenceDiv = createElement("div");
-        const isLocal =
-          source.startsWith("Inline Script") || source === "Main HTML Document";
+        const isLocal = isLocalSource(source);
         const isURL = source.startsWith("http");
 
         occurrenceDiv.appendChild(createText("↳ "));

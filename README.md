@@ -99,7 +99,7 @@ The scanner uses a set of regex patterns to identify and categorize potential se
 - Potential Dependency Confusion - (**opt-in**) identifies private NPM packages that are not on the public registry, flagging a potential dependency confusion attack vector.
 
 > [!TIP]
-> You can test this feature by cloning this repository, opening the `assets/dependency-confusion-test/index.html` file in your browser, and running an on-demand scan.
+> You can test this feature by cloning this repository, opening the `assets/manual-tests/dependency-confusion-test/index.html` file in your browser, and running an on-demand scan.
 
 - Interesting Parameters - flags potentially vulnerable URL parameters (e.g., redirect, debug, url).
 - GraphQL - detects standard GraphQL endpoints (e.g. `/graphql`), client-side operation definitions (Queries/Mutations) and usage of introspection.
@@ -281,6 +281,8 @@ A master `On/Off` switch is available in the top-right corner of the popup. When
 ### Passive secret scanning
 
 In addition to the on-demand full analysis, JS Recon Buddy automatically performs a passive scan for secrets on every page you visit. This feature is designed to provide at-a-glance awareness of potential secret leaks without any user interaction. The results of this background scan are reflected directly in the extension's toolbar icon. This entire process happens within your browser using only the regular expressions bundled with the extension - **no findings** or **page data** are ever sent to an external server.
+
+To stay fast, the passive scan reports at most about 1000 matches per rule in each file, and returns no results if scanning a page takes longer than 30 seconds.
 
 #### Icon Status Indicators
 

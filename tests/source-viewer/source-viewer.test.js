@@ -57,6 +57,8 @@ describe('Source Viewer Utilities', () => {
     test('should identify markup for html files and descriptors', () => {
       expect(getLanguageFromSource('index.html')).toBe('markup');
       expect(getLanguageFromSource('HTML Document')).toBe('markup');
+      expect(getLanguageFromSource('Main HTML Document (frame https://frame.example.com/a.html)')).toBe('markup');
+      expect(getLanguageFromSource('Inline Script #1 (frame https://frame.example.com/a.html)')).toBe('javascript');
     });
     test('should default to javascript for unknown types', () => {
       expect(getLanguageFromSource('file.txt')).toBe('javascript');

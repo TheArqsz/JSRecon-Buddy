@@ -24,7 +24,7 @@ JS Recon Buddy requires certain permissions to provide its security analysis fea
 
 - `tabs`: This permission allows the extension to know which tab is currently active so it can update its icon and badge with the correct scan status. It also uses tab events to trigger scans when you switch to or update a tab.
 
-- `webNavigation`: To work effectively on modern websites, the extension uses this permission to detect when a page has completely finished loading (onCompleted) or when a navigation event occurs within a Single Page Application (onHistoryStateUpdated), ensuring that scans are always timely and accurate.
+- `webNavigation`: To work effectively on modern websites, the extension uses this permission to detect when a page has completely finished loading (onCompleted) or when a navigation event occurs within a Single Page Application (onHistoryStateUpdated), ensuring that scans are always timely and accurate. It also lists the page's frames (getAllFrames), so that same-site frames can be scanned.
 
 - `offscreen` (Chrome/Chromium-based only): The scanning process can be CPU-intensive. This permission is used to run the heavy scanning logic in a separate, hidden document. This prevents the extension's main processes from slowing down and ensures the user interface remains fast and responsive at all times.
 
@@ -32,6 +32,7 @@ JS Recon Buddy requires certain permissions to provide its security analysis fea
 
 - **Version check:** the extension requests the [manifest.json](https://github.com/TheArqsz/JSRecon-Buddy) from the official GitHub repository to check for a new version. This is a read-only operation and sends no user data.
 - **Page analysis:** to scan a page, the extension fetches the external script URLs, source maps, and Next.js manifest URLs referenced by that page directly from the origins in those URLs. These requests are part of the scan and are visible to those servers (including your IP address); they do not include your stored scan results, settings, or browsing history. On public pages, the extension does not request addresses written as loopback, private network or local hostnames, and it never requests known cloud metadata addresses. The check is based on the address as written, so a public hostname that resolves to a private address is still requested, and a redirect is followed once before its response is discarded.
+- **Same-site frames:** the extension reads the HTML and inline scripts of iframes on the scanned page that appear to belong to the same site (matched by domain name), and fetches the external scripts those frames reference, using the same requests and destinations described above. Iframes on other sites are not read; only their addresses are listed locally.
 - **Optional source map guessing (disabled by default):** when enabled, the extension sends `HEAD` requests for `.map` files next to the page's scripts to check whether they exist, even if the page does not reference them. The same address restrictions apply.
 - **Optional NPM dependency-confusion check (disabled by default):** when enabled, the extension sends package names extracted from the scanned page to `https://registry.npmjs.org/` to check whether they exist publicly. Only the extracted package names are sent; no other page content, scan findings, secrets, or personal data are included.
 

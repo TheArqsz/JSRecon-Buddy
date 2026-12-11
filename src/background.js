@@ -1,5 +1,7 @@
 import { secretRules } from './utils/rules.js';
 import { isFetchAllowed, isBlockedHttpUrl } from './utils/urlPolicy.js';
+import { classifyFrames, isCollectable } from './utils/frameClassifier.js';
+import { isLocalSource } from './utils/overlayUtils.js';
 import {
   isScannable,
   isScanningGloballyEnabled,
@@ -10,6 +12,7 @@ import {
   PASSIVE_SCAN_RESULT_PREFIX,
   MAX_CONTENT_SIZE_BYTES,
   MAX_SCAN_TIME_MS,
+  MAX_FRAME_SCRAPE_TIME_MS,
   MAX_PASSIVE_SCAN_RESULTS_CACHE_AGE_MS,
   SCANNED_PAGES_CACHE_LIMIT,
   MAX_CONCURRENT_FETCHES,
@@ -853,15 +856,8 @@ async function processScanQueue() {
     const scanPromise = (async () => {
       await setIconAndState(tabId, 'scanning');
 
-      const injectionResults = await chrome.scripting.executeScript({
-        target: { tabId: tab.id },
-        func: scrapePageContent,
-      });
-
-      if (!injectionResults?.[0]?.result) {
-        throw new Error('Page content could not be read');
-      }
-      await runPassiveScan(injectionResults[0].result, tab.id, storageKey, sessionCacheKey, previousResult, tab.url);
+      const collected = await collectPageSources(tab.id, tab.url, { deep: false });
+      await runPassiveScan(collected, tab.id, storageKey, sessionCacheKey, previousResult, tab.url);
     })();
 
     ownScanPromise = scanPromise;
@@ -902,30 +898,23 @@ async function processScanQueue() {
  * the service worker. Finally, it receives the results, saves them to storage,
  * and updates the extension's UI.
  *
- * @param {object} pageData The initial content scraped from the page.
- * @param {string} pageData.html The full outer HTML of the document.
- * @param {string[]} pageData.inlineScripts An array of inline script contents.
- * @param {string[]} pageData.externalScripts An array of external script URLs.
+ * @param {object} collected The content collected by collectPageSources.
  * @param {number} tabId The ID of the tab being scanned.
  * @param {string} storageKey The key for storing results in chrome.storage.local.
  * @param {string} sessionCacheKey The key for the in-memory session cache.
  * @param {object|null} [previousResult=null] The complete result stored before this scan started.
  * @returns {Promise<void>} A promise that resolves when the scan coordination is complete and the UI is updated.
  */
-async function runPassiveScan(pageData, tabId, storageKey, sessionCacheKey, previousResult = null, pageUrl) {
+async function runPassiveScan(collected, tabId, storageKey, sessionCacheKey, previousResult = null, pageUrl) {
   if (!tabId) {
     return;
   }
   const allContentSources = [
-    { source: 'HTML Document', content: pageData.html, isTooLarge: false },
-    ...pageData.inlineScripts.map((script, i) => ({
-      source: `Inline Script #${i + 1}`,
-      content: script,
-      isTooLarge: false
-    })),
+    { source: 'HTML Document', content: collected.top.html, isTooLarge: false },
+    ...sourceEntries(collected).map(({ source, content }) => ({ source, content, isTooLarge: false })),
   ];
 
-  const externalScriptPromises = pageData.externalScripts.map(url =>
+  const externalScriptPromises = externalScriptUrls(collected).map(url =>
     throttledFetch(url, { pageUrl }).then(content => {
       if (content) {
         return { source: url, content, isTooLarge: false };
@@ -1001,7 +990,7 @@ async function runPassiveScan(pageData, tabId, storageKey, sessionCacheKey, prev
         const sourcesWithFindings = new Set(findings.map(f => f.source));
 
         sourcesForOffscreen.forEach(s => {
-          const isLocal = s.source.startsWith("Inline") || s.source === "HTML Document";
+          const isLocal = isLocalSource(s.source);
           if (sourcesWithFindings.has(s.source) || isLocal) {
             contentMap[s.source] = s.content;
           }
@@ -1091,7 +1080,7 @@ async function runPassiveScan(pageData, tabId, storageKey, sessionCacheKey, prev
             const sourcesWithFindings = new Set(findings.map(f => f.source));
 
             sourcesForOffscreen.forEach(s => {
-              const isLocal = s.source.startsWith("Inline") || s.source === "HTML Document";
+              const isLocal = isLocalSource(s.source);
               if (sourcesWithFindings.has(s.source) || isLocal) {
                 contentMap[s.source] = s.content;
               }
@@ -1142,6 +1131,65 @@ async function runPassiveScan(pageData, tabId, storageKey, sessionCacheKey, prev
   }
 }
 
+/** Rejects if `promise` has not settled within `ms`. */
+function withTimeout(promise, ms) {
+  let timeoutId;
+  const timeout = new Promise((_, reject) => {
+    timeoutId = setTimeout(() => reject(new Error(`Timed out after ${ms} ms`)), ms);
+  });
+  return Promise.race([promise, timeout]).finally(() => clearTimeout(timeoutId));
+}
+
+/** Scrapes the top page and its collectable frames; only an unreadable top page throws. */
+async function collectPageSources(tabId, pageUrl, { includeTopHtml = true, deep = true } = {}) {
+  const [topInjection, allFrames] = await Promise.all([
+    chrome.scripting.executeScript({ target: { tabId }, func: scrapePageContent, args: [includeTopHtml, deep] }),
+    deep ? Promise.resolve().then(() => chrome.webNavigation.getAllFrames({ tabId })).catch(() => null) : null,
+  ]);
+  const top = topInjection?.[0]?.result;
+  if (!top) {
+    throw new Error('Page content could not be read');
+  }
+
+  const listed = allFrames
+    ? classifyFrames(allFrames, pageUrl)
+    : { collect: [], privateFrameUrls: [], otherFrameUrls: [] };
+  const injections = await Promise.allSettled(listed.collect.map(frame => withTimeout(
+    chrome.scripting.executeScript({ target: { tabId, frameIds: [frame.frameId] }, func: scrapePageContent }),
+    MAX_FRAME_SCRAPE_TIME_MS
+  )));
+
+  const frames = [];
+  injections.forEach((injection, i) => {
+    const page = injection.status === 'fulfilled' ? injection.value?.[0]?.result : null;
+    if (page && isCollectable({ ...listed.collect[i], url: page.href }, allFrames, pageUrl)) {
+      frames.push(page);
+    }
+  });
+
+  return { top, frames, privateFrameUrls: listed.privateFrameUrls, otherFrameUrls: listed.otherFrameUrls };
+}
+
+/** Source entries for the top page's inline scripts and each frame's HTML and inline scripts. */
+function sourceEntries({ top, frames }) {
+  const entries = top.inlineScripts.map((content, i) => ({ source: `Inline Script #${i + 1}`, content }));
+  const seenLabels = new Map();
+  for (const frame of frames) {
+    const label = frame.href.slice(0, 100);
+    const count = (seenLabels.get(label) ?? 0) + 1;
+    seenLabels.set(label, count);
+    const suffix = ` (frame ${label}${count > 1 ? ` #${count}` : ''})`;
+    entries.push({ source: `Main HTML Document${suffix}`, content: frame.html });
+    frame.inlineScripts.forEach((content, i) => entries.push({ source: `Inline Script #${i + 1}${suffix}`, content }));
+  }
+  return entries;
+}
+
+/** Deduplicated external script URLs of the top page and its frames. */
+function externalScriptUrls({ top, frames }) {
+  return [...new Set([top, ...frames].flatMap(page => page.externalScripts))];
+}
+
 /* istanbul ignore next */
 /**
  * Scrapes the initial content from the active web page.
@@ -1149,8 +1197,26 @@ async function runPassiveScan(pageData, tabId, storageKey, sessionCacheKey, prev
  * not in the service worker's context.
  * @returns {{html: string, inlineScripts: string[], externalScripts: string[]}} An object containing the page's content.
  */
-export function scrapePageContent() {
-  const scripts = Array.from(document.scripts);
+export function scrapePageContent(includeHtml = true, deep = true) {
+  const lookupClosedRoot = globalThis.chrome?.dom?.openOrClosedShadowRoot
+    ? (el) => globalThis.chrome.dom.openOrClosedShadowRoot(el)
+    : (el) => {
+        const own = el.openOrClosedShadowRoot;
+        return typeof own === 'function' ? own.call(el) : own;
+      };
+  const roots = deep ? [document] : [];
+  const shadowScripts = [];
+  for (let i = 0; i < roots.length; i++) {
+    for (const el of roots[i].querySelectorAll('*')) {
+      if (!(el instanceof HTMLElement)) continue;
+      const shadowRoot = el.shadowRoot ?? (el.localName.includes('-') ? lookupClosedRoot(el) : null);
+      if (shadowRoot) {
+        roots.push(shadowRoot);
+        shadowScripts.push(...shadowRoot.querySelectorAll('script'));
+      }
+    }
+  }
+  const scripts = [...document.scripts, ...shadowScripts];
   const inlineScripts = scripts
     .filter(script => !script.src)
     .map(script => script.textContent);
@@ -1158,7 +1224,8 @@ export function scrapePageContent() {
     .filter(script => script.src)
     .map(script => script.src);
   return {
-    html: document.documentElement.outerHTML,
+    href: location.href,
+    html: includeHtml ? document.documentElement.outerHTML : '',
     inlineScripts,
     externalScripts,
   };
@@ -1320,6 +1387,24 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
       }
     })();
     return false;
+  }
+
+  if (request.type === 'GET_PAGE_SOURCES') {
+    (async () => {
+      try {
+        const collected = await collectPageSources(sender.tab.id, sender.tab.url, { includeTopHtml: false });
+        sendResponse({
+          status: 'success',
+          scripts: sourceEntries(collected).map(({ source, content }) => ({ source, code: content })),
+          externalScriptUrls: externalScriptUrls(collected),
+          privateFrameUrls: collected.privateFrameUrls,
+          otherFrameUrls: collected.otherFrameUrls,
+        });
+      } catch (error) {
+        sendResponse({ status: 'error', message: error.message });
+      }
+    })();
+    return true;
   }
 
   if (request.type === "FETCH_SCRIPTS") {

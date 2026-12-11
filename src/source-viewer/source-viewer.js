@@ -24,7 +24,7 @@ export const getLanguageFromSource = (source) => {
   if (source.endsWith('.js')) return 'javascript';
   if (source.endsWith('.css')) return 'css';
   if (source.endsWith('.json')) return 'json';
-  if (source.endsWith('.html') || source === 'HTML Document') return 'markup';
+  if (source.endsWith('.html') || source === 'HTML Document' || source.startsWith('Main HTML Document')) return 'markup';
   return 'javascript';
 };
 

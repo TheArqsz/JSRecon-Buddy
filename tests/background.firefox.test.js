@@ -79,6 +79,9 @@ describe('Firefox Worker Code Path', () => {
     global.fetch = jest.fn().mockResolvedValue({ ok: true, text: () => Promise.resolve('code') });
 
     jest.unstable_mockModule('../src/utils/coreUtils.js', () => ({
+      escapeHTML: jest.fn(),
+      matchAllWithTimeout: jest.fn(),
+      decodeWithOriginalMap: jest.fn(),
       isScannable: jest.fn().mockResolvedValue(true),
       isScanningGloballyEnabled: jest.fn().mockResolvedValue(true),
       isPassiveScanningEnabled: jest.fn().mockResolvedValue(true),
@@ -175,6 +178,9 @@ describe('Firefox Worker Code Path', () => {
     global.fetch = jest.fn().mockResolvedValue({ ok: true, text: () => Promise.resolve('const key = "SECRET";') });
 
     jest.unstable_mockModule('../src/utils/coreUtils.js', () => ({
+      escapeHTML: jest.fn(),
+      matchAllWithTimeout: jest.fn(),
+      decodeWithOriginalMap: jest.fn(),
       isScannable: jest.fn().mockResolvedValue(true),
       isScanningGloballyEnabled: jest.fn().mockResolvedValue(true),
       isPassiveScanningEnabled: jest.fn().mockResolvedValue(true),
@@ -292,6 +298,9 @@ describe('Firefox Worker Code Path', () => {
     };
 
     jest.unstable_mockModule('../src/utils/coreUtils.js', () => ({
+      escapeHTML: jest.fn(),
+      matchAllWithTimeout: jest.fn(),
+      decodeWithOriginalMap: jest.fn(),
       isScannable: jest.fn().mockResolvedValue(true),
       isScanningGloballyEnabled: jest.fn().mockResolvedValue(true),
       isPassiveScanningEnabled: jest.fn().mockResolvedValue(true),
@@ -352,6 +361,9 @@ describe('Firefox scan outcome storage', () => {
 
   const loadBackground = async () => {
     jest.unstable_mockModule('../src/utils/coreUtils.js', () => ({
+      escapeHTML: jest.fn(),
+      matchAllWithTimeout: jest.fn(),
+      decodeWithOriginalMap: jest.fn(),
       isScannable: jest.fn().mockResolvedValue(true),
       isScanningGloballyEnabled: jest.fn().mockResolvedValue(true),
       isPassiveScanningEnabled: jest.fn().mockResolvedValue(true),

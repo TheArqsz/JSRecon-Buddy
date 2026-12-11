@@ -307,7 +307,8 @@
     transform: rotate(90deg);
 }
 
-.scanner details>ul>li:has(a.script-link)::before {
+.scanner details>ul>li:has(a.script-link)::before,
+.scanner details>ul>li:has(a.frame-link)::before {
     content: '> ';
     font-weight: bold;
     margin-right: 5px;

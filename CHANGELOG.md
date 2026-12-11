@@ -1,3 +1,17 @@
+## [1.21.0](https://github.com/TheArqsz/JSRecon-Buddy/compare/v1.20.12...v1.21.0) (2026-12-11)
+
+
+### Features
+
+* **scan:** scan same-site iframes and shadow DOM scripts ([b57dd8c](https://github.com/TheArqsz/JSRecon-Buddy/commit/b57dd8c32bc1ce4a4571b46a5dcd039ae8951e01))
+
+
+### Bug Fixes
+
+* **background:** add a URL policy for page-referenced fetches ([c376a92](https://github.com/TheArqsz/JSRecon-Buddy/commit/c376a924d46ab8950c3de07ccacaa1c2b76371d3))
+* **background:** start the passive scan when a page never finishes loading ([953238c](https://github.com/TheArqsz/JSRecon-Buddy/commit/953238cb3457742cec90ac02bb87b8ba6ca335e1))
+* **overlay:** isolate the overlay from the scanned page ([2ddee28](https://github.com/TheArqsz/JSRecon-Buddy/commit/2ddee28419c62d18afb88b245d12c787dec6d14f))
+
 ## [1.20.12](https://github.com/TheArqsz/JSRecon-Buddy/compare/v1.20.11...v1.20.12) (2026-12-11)
 
 

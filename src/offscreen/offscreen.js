@@ -13,7 +13,7 @@ export function runScanInWorker(allContentSources, serializableRules) {
   return new Promise((resolve, reject) => {
     let worker;
     try {
-      worker = new Worker(new URL('./regex-worker.js', import.meta.url), { type: 'module' });
+      worker = new Worker(new URL('./scan-worker.js', import.meta.url), { type: 'module' });
     } catch (error) {
       reject(error);
       return;

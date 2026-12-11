@@ -7,7 +7,7 @@ const self = {
 };
 global.self = self;
 
-await import('../../src/offscreen/regex-worker.js');
+await import('../../src/offscreen/scan-worker.js');
 
 // Assembled from parts so the repository contains no literal key.
 const KEY = 'AKIA' + 'IOSFODNN7EXAMPLE';

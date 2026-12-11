@@ -34,20 +34,18 @@ export async function copyTextToClipboard(textToCopy) {
   if (navigator.clipboard && window.isSecureContext) {
     await navigator.clipboard.writeText(textToCopy);
   } else {
-    const textArea = document.createElement("textarea");
-    textArea.value = textToCopy;
-
-    textArea.style.position = "absolute";
-    textArea.style.left = "-9999px";
-
-    document.body.appendChild(textArea);
-    textArea.select();
+    const onCopy = (event) => {
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      event.clipboardData.setData('text/plain', textToCopy);
+    };
+    window.addEventListener('copy', onCopy, { capture: true });
     try {
       document.execCommand('copy');
     } catch (err) {
       console.error("[JS Recon Buddy] Fallback copy failed", err);
     } finally {
-      document.body.removeChild(textArea);
+      window.removeEventListener('copy', onCopy, { capture: true });
     }
   }
 }

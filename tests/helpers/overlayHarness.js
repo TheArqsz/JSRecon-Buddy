@@ -18,6 +18,29 @@ export async function waitFor(predicate, timeoutMs = 3000) {
 }
 
 /**
+ * Imports the real src/overlay/overlay.js and returns its host and shadow root.
+ * The overlay uses a closed shadow root, so the root is captured by wrapping attachShadow.
+ * @returns {Promise<{host: HTMLElement, root: ShadowRoot}>}
+ */
+export async function importOverlay() {
+  const roots = [];
+  const realAttachShadow = Element.prototype.attachShadow;
+  Element.prototype.attachShadow = function attachShadow(init) {
+    const root = realAttachShadow.call(this, init);
+    roots.push(root);
+    return root;
+  };
+  try {
+    await import(path.join(ROOT, 'src/overlay/overlay.js'));
+    const host = await waitFor(() => document.getElementById(OVERLAY_ID));
+    const root = await waitFor(() => roots[0]);
+    return { host, root };
+  } finally {
+    Element.prototype.attachShadow = realAttachShadow;
+  }
+}
+
+/**
  * Loads the real src/overlay/overlay.js into jsdom with a cached scan result.
  * @param {{results: Record<string, Record<string, Array<object>>>, contentMap?: object}} data
  *   results are plain objects (the shape stored in chrome.storage.local).
@@ -36,10 +59,7 @@ export async function loadOverlay({ results, contentMap = {} }) {
   chrome.runtime.sendMessage = jest.fn(async () => undefined);
 
   jest.resetModules();
-  await import(path.join(ROOT, 'src/overlay/overlay.js'));
-
-  const host = await waitFor(() => document.getElementById(OVERLAY_ID));
-  const root = host.shadowRoot;
+  const { host, root } = await importOverlay();
   await waitFor(() => root.querySelector('.scanner-overlay__results'));
   await waitFor(() => root.querySelector('.scanner-overlay__results > *'));
   return { host, root };

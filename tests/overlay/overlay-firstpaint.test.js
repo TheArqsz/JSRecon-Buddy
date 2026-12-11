@@ -1,6 +1,6 @@
 import { describe, test, expect, jest } from '@jest/globals';
 import path from 'node:path';
-import { ROOT, OVERLAY_HTML, OVERLAY_ID, waitFor } from '../helpers/overlayHarness.js';
+import { ROOT, OVERLAY_HTML, waitFor, importOverlay } from '../helpers/overlayHarness.js';
 
 describe('overlay first paint', () => {
   test('markup is not attached until the stylesheet has loaded', async () => {
@@ -18,9 +18,7 @@ describe('overlay first paint', () => {
     };
 
     try {
-      await import(path.join(ROOT, 'src/overlay/overlay.js'));
-      const host = await waitFor(() => document.getElementById(OVERLAY_ID));
-      const root = host.shadowRoot;
+      const { root } = await importOverlay();
       await waitFor(() => root.querySelector('style'));
       await new Promise((resolve) => setTimeout(resolve, 50));
       expect(root.querySelector('.scanner')).toBeNull();

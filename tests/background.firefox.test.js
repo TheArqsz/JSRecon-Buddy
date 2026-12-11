@@ -498,6 +498,30 @@ describe('Firefox scan outcome storage', () => {
     expect(consoleSpy.warn).not.toHaveBeenCalledWith(expect.anything(), 'Invalid tab ID: 1.');
   });
 
+  test('a page change during a Firefox scan is scanned after the current scan finishes', async () => {
+    let releaseFirst;
+    global.chrome.scripting.executeScript.mockImplementationOnce(() => new Promise(resolve => {
+      releaseFirst = () => resolve([{ result: { html: '<html></html>', inlineScripts: [], externalScripts: [] } }]);
+    }));
+    await loadBackground();
+    await webNavigationListener({ tabId: 1, frameId: 0, url: PAGE });
+    await new Promise(resolve => setTimeout(resolve, 300));
+    expect(global.chrome.scripting.executeScript).toHaveBeenCalledTimes(1);
+
+    pageUrl = PAGE2;
+    await webNavigationListener({ tabId: 1, frameId: 0, url: PAGE2 });
+    await new Promise(resolve => setTimeout(resolve, 300));
+    expect(global.chrome.scripting.executeScript).toHaveBeenCalledTimes(1);
+
+    releaseFirst();
+    await new Promise(resolve => setTimeout(resolve, 300));
+    expect(global.chrome.scripting.executeScript).toHaveBeenCalledTimes(2);
+
+    await worker.onmessage({ data: { status: 'success', data: [] } });
+    await new Promise(resolve => setTimeout(resolve, 100));
+    expect(store.get(KEY2)?.status).toBe('complete');
+  });
+
   test('a forced rescan keeps the previous complete result when executeScript throws', async () => {
     const previous = { status: 'complete', results: [{ id: 'old' }], contentMap: {}, timestamp: 1 };
     store.set(KEY, previous);

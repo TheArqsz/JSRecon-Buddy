@@ -1109,6 +1109,59 @@ describe('Background Script Logic', () => {
       expect(store.get(KEY)).toEqual({ status: 'unavailable', timestamp: expect.any(Number) });
     });
 
+    test('a page change during a scan is scanned after the current scan finishes', async () => {
+      const first = deferred();
+      chrome.scripting.executeScript.mockImplementationOnce(() => first.promise);
+      await loadBackgroundScript();
+      await webNavigationCompleteListener({ tabId: 1, frameId: 0, url: PAGE });
+      await poll(() => expect(chrome.scripting.executeScript).toHaveBeenCalledTimes(1));
+
+      pageUrl = PAGE2;
+      await webNavigationCompleteListener({ tabId: 1, frameId: 0, url: PAGE2 });
+      await new Promise(resolve => setTimeout(resolve, 300));
+      expect(chrome.scripting.executeScript).toHaveBeenCalledTimes(1);
+
+      first.resolve([{ result: { html: '<html></html>', inlineScripts: [], externalScripts: [] } }]);
+      await poll(() => expect(store.get(KEY2)?.status).toBe('complete'));
+      expect(store.get(KEY2)?.status).not.toBe('scanning');
+    });
+
+    test('a page change during a scan re-runs once, for the latest URL only', async () => {
+      const first = deferred();
+      chrome.scripting.executeScript.mockImplementationOnce(() => first.promise);
+      await loadBackgroundScript();
+      await webNavigationCompleteListener({ tabId: 1, frameId: 0, url: PAGE });
+      await poll(() => expect(chrome.scripting.executeScript).toHaveBeenCalledTimes(1));
+
+      pageUrl = PAGE2;
+      await webNavigationCompleteListener({ tabId: 1, frameId: 0, url: PAGE2 });
+      pageUrl = PAGE3;
+      await webNavigationCompleteListener({ tabId: 1, frameId: 0, url: PAGE3 });
+      await new Promise(resolve => setTimeout(resolve, 300));
+
+      first.resolve([{ result: { html: '<html></html>', inlineScripts: [], externalScripts: [] } }]);
+      await poll(() => expect(store.get(KEY3)?.status).toBe('complete'));
+      expect(store.has(KEY2)).toBe(false);
+    });
+
+    test('a tab removed during a scan is not re-run for the page change', async () => {
+      const first = deferred();
+      chrome.scripting.executeScript.mockImplementationOnce(() => first.promise);
+      await loadBackgroundScript();
+      await webNavigationCompleteListener({ tabId: 1, frameId: 0, url: PAGE });
+      await poll(() => expect(chrome.scripting.executeScript).toHaveBeenCalledTimes(1));
+
+      pageUrl = PAGE2;
+      await webNavigationCompleteListener({ tabId: 1, frameId: 0, url: PAGE2 });
+      await new Promise(resolve => setTimeout(resolve, 300));
+      tabRemovedListener(1);
+      tabGone = true;
+
+      first.resolve([{ result: { html: '<html></html>', inlineScripts: [], externalScripts: [] } }]);
+      await new Promise(resolve => setTimeout(resolve, 300));
+      expect(store.has(KEY2)).toBe(false);
+    });
+
     test('a complete result stored while the scan runs is not overwritten by the failure', async () => {
       const complete = { status: 'complete', results: [], contentMap: {}, timestamp: 1 };
       chrome.scripting.executeScript.mockImplementation(async () => {

@@ -125,12 +125,31 @@ describe('Popup UI and Logic', () => {
       const findingsCountSpan = document.getElementById('findings-count');
       findingsCountSpan.innerText = '(5)';
 
-      const storedData = { status: 'scanning' };
+      const storedData = { status: 'scanning', timestamp: Date.now() };
 
       renderContent(storedData, findingsList, true, true);
 
       expect(findingsList.textContent).toContain('Secret scanning in progress...');
       expect(findingsCountSpan.innerText).toBe('');
+    });
+
+    test('should treat a stale scanning marker as an interrupted scan with no result', () => {
+      const findingsList = document.getElementById('findings-list');
+      const storedData = { status: 'scanning', timestamp: Date.now() - 3 * 60 * 1000 };
+
+      renderContent(storedData, findingsList, true, true);
+
+      expect(findingsList.textContent).not.toContain('Secret scanning in progress...');
+      expect(findingsList.textContent).toContain('This page needs to be reloaded');
+    });
+
+    test('should treat a scanning marker without a timestamp as an interrupted scan with no result', () => {
+      const findingsList = document.getElementById('findings-list');
+
+      renderContent({ status: 'scanning' }, findingsList, true, true);
+
+      expect(findingsList.textContent).not.toContain('Secret scanning in progress...');
+      expect(findingsList.textContent).toContain('This page needs to be reloaded');
     });
 
     test('should render a finding card without location details if either line or column is missing', () => {
@@ -262,6 +281,46 @@ describe('Popup UI and Logic', () => {
       });
 
       expect(window.close).toHaveBeenCalledTimes(1);
+    });
+
+    test('should pass the original slice of the source to the viewer when the finding has start and length', async () => {
+      const findingsList = document.getElementById('findings-list');
+      const escaped = 'AKIAIOSFODNN7EXAMPL\\x45';
+      const content = `const k = "${escaped}";`;
+      renderContent({
+        status: 'complete',
+        results: [{
+          id: 'aws-access-token',
+          secret: 'AKIAIOSFODNN7EXAMPLE',
+          source: 'app.js',
+          isSourceTooLarge: false,
+          start: 11,
+          length: escaped.length
+        }],
+        contentMap: { 'app.js': content }
+      }, findingsList, true, true);
+
+      findingsList.querySelector('.btn-primary').click();
+      await flushPromises();
+
+      const [[stored]] = chrome.storage.local.set.mock.calls;
+      expect(Object.values(stored)[0]).toEqual({ content, secret: escaped, source: 'app.js' });
+    });
+
+    test('should fall back to the finding secret when the finding has no start', async () => {
+      const findingsList = document.getElementById('findings-list');
+      const content = 'const secret = "VALID_SECRET";';
+      renderContent({
+        status: 'complete',
+        results: [{ id: 'old-cache', secret: 'VALID_SECRET', source: 'app.js', isSourceTooLarge: false }],
+        contentMap: { 'app.js': content }
+      }, findingsList, true, true);
+
+      findingsList.querySelector('.btn-primary').click();
+      await flushPromises();
+
+      const [[stored]] = chrome.storage.local.set.mock.calls;
+      expect(Object.values(stored)[0]).toEqual({ content, secret: 'VALID_SECRET', source: 'app.js' });
     });
 
     test('should not throw an error if the reload button is missing after render', () => {

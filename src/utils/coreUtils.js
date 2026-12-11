@@ -24,6 +24,9 @@ export function shannonEntropy(str) {
 }
 
 
+let lineStartsContent = null;
+let lineStarts = null;
+
 /**
  * Calculates the line and column number for a given character index in a string.
  * @param {string} content The full text content.
@@ -31,11 +34,14 @@ export function shannonEntropy(str) {
  * @returns {{line: number, column: number}}
  */
 export function getLineAndColumn(content, index) {
-  const textUpToIndex = content.substring(0, index);
-  const lines = textUpToIndex.split('\n');
-  const line = lines.length;
-  const column = lines[lines.length - 1].length + 1;
-  return { line, column };
+  if (content !== lineStartsContent) {
+    lineStarts = [0];
+    for (let i = content.indexOf('\n'); i !== -1; i = content.indexOf('\n', i + 1)) lineStarts.push(i + 1);
+    lineStartsContent = content;
+  }
+  const end = index === undefined ? content.length : Math.min(Math.max(Math.trunc(index) || 0, 0), content.length);
+  const line = upperBound(lineStarts, end);
+  return { line, column: end - lineStarts[line - 1] + 1 };
 }
 
 /**
@@ -158,6 +164,124 @@ export const escapeHTML = (str) => {
     .replace(/"/g, "&quot;")
     .replace(/'/g, "&#039;");
 };
+
+// Escaped backslash pair first, so `\\x41` is consumed as a pair.
+const ENCODED_SEQUENCE = /\\\\|\\x[0-9a-fA-F]{2}|\\u\{[0-9a-fA-F]{1,6}\}|\\u[0-9a-fA-F]{4}|\\\/|%[0-9a-fA-F]{2}|&(?:lt|gt|amp|quot|apos|#[0-9]+|#[xX][0-9a-fA-F]+);/g;
+
+// Backslash escapes decoding to these stay as written (quotes decode).
+const UNSAFE_ESCAPE_CHAR = /^[\p{Cc}\p{Zl}\p{Zp}\\]$/u;
+
+const NAMED_ENTITIES = { lt: '<', gt: '>', amp: '&', quot: '"', apos: "'" };
+
+function validCodePoint(codePoint) {
+  if (!Number.isInteger(codePoint) || codePoint < 0 || codePoint > 0x10ffff) return null;
+  if (codePoint >= 0xd800 && codePoint <= 0xdfff) return null;
+  return codePoint;
+}
+
+function decodeSequence(token) {
+  if (token === '\\\\') return null;
+  if (token[0] === '%') {
+    try {
+      return decodeURIComponent(token);
+    } catch (err) {
+      return null;
+    }
+  }
+  if (token[0] === '&') {
+    const name = token.slice(1, -1);
+    if (NAMED_ENTITIES[name]) return NAMED_ENTITIES[name];
+    const isHex = name[1] === 'x' || name[1] === 'X';
+    const codePoint = validCodePoint(isHex ? parseInt(name.slice(2), 16) : parseInt(name.slice(1), 10));
+    return codePoint === null ? null : String.fromCodePoint(codePoint);
+  }
+
+  let codePoint;
+  if (token[1] === '/') codePoint = 0x2f;
+  else if (token[2] === '{') codePoint = parseInt(token.slice(3, -1), 16);
+  else codePoint = parseInt(token.slice(2), 16);
+  const safeCodePoint = validCodePoint(codePoint);
+  if (safeCodePoint === null) return null;
+  const char = String.fromCodePoint(safeCodePoint);
+  return UNSAFE_ESCAPE_CHAR.test(char) ? null : char;
+}
+
+function lowerBound(sorted, value) {
+  let low = 0;
+  let high = sorted.length;
+  while (low < high) {
+    const mid = (low + high) >>> 1;
+    if (sorted[mid] < value) low = mid + 1;
+    else high = mid;
+  }
+  return low;
+}
+
+function upperBound(sorted, value) {
+  let low = 0;
+  let high = sorted.length;
+  while (low < high) {
+    const mid = (low + high) >>> 1;
+    if (sorted[mid] <= value) low = mid + 1;
+    else high = mid;
+  }
+  return low;
+}
+
+/**
+ * Decodes escapes, percent-encoding and HTML entities in one pass. A span that touches a
+ * decoded sequence covers the whole original sequence.
+ * @param {string} str - The original text.
+ * @returns {{text: string, toOriginalSpan: (start: number, length: number) => {start: number, length: number}}}
+ */
+export function decodeWithOriginalMap(str) {
+  const decodedStarts = [];
+  const decodedEnds = [];
+  const originalStarts = [];
+  const originalEnds = [];
+  const cumulativeShift = [];
+
+  const sequences = new RegExp(ENCODED_SEQUENCE.source, 'g');
+  let text = '';
+  let copiedUpTo = 0;
+  let match;
+  while ((match = sequences.exec(str)) !== null) {
+    const replacement = decodeSequence(match[0]);
+    if (replacement === null) continue;
+
+    text += str.slice(copiedUpTo, match.index);
+    const decodedStart = text.length;
+    text += replacement;
+    copiedUpTo = match.index + match[0].length;
+
+    const count = decodedStarts.length;
+    const shift = match[0].length - replacement.length;
+    decodedStarts.push(decodedStart);
+    decodedEnds.push(decodedStart + replacement.length);
+    originalStarts.push(match.index);
+    originalEnds.push(copiedUpTo);
+    cumulativeShift.push((count > 0 ? cumulativeShift[count - 1] : 0) + shift);
+  }
+  text += str.slice(copiedUpTo);
+
+  const toOriginalSpan = (start, length) => {
+    const end = start + length;
+
+    const startEdit = upperBound(decodedEnds, start);
+    const originalStart = startEdit < decodedEnds.length && decodedStarts[startEdit] <= start
+      ? originalStarts[startEdit]
+      : start + (startEdit > 0 ? cumulativeShift[startEdit - 1] : 0);
+
+    const endEdit = lowerBound(decodedStarts, end) - 1;
+    const originalEnd = endEdit >= 0 && decodedEnds[endEdit] >= end
+      ? originalEnds[endEdit]
+      : end + (endEdit >= 0 ? cumulativeShift[endEdit] : 0);
+
+    return { start: originalStart, length: originalEnd - originalStart };
+  };
+
+  return { text, toOriginalSpan };
+}
 
 /**
  * Creates a simple LRU cache with a fixed size.

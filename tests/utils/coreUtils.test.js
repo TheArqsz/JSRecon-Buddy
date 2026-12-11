@@ -10,7 +10,8 @@ import {
   isPassiveScanningEnabled,
   escapeHTML,
   createLRUCache,
-  matchAllWithTimeout
+  matchAllWithTimeout,
+  decodeWithOriginalMap
 } from '../../src/utils/coreUtils.js';
 
 global.chrome = {
@@ -73,6 +74,81 @@ describe('getLineAndColumn', () => {
 
   test('should handle index 0 correctly', () => {
     expect(getLineAndColumn(multilineContent, 0)).toEqual({ line: 1, column: 1 });
+  });
+
+  describe('matches the split-based reference', () => {
+    const referenceGetLineAndColumn = (content, index) => {
+      const lines = content.substring(0, index).split('\n');
+      return { line: lines.length, column: lines[lines.length - 1].length + 1 };
+    };
+
+    const seededRandom = (seed) => {
+      let state = seed;
+      return () => {
+        state = (state * 1103515245 + 12345) & 0x7fffffff;
+        return state / 0x7fffffff;
+      };
+    };
+
+    const alphabet = ['a', 'b', ' ', '\n', '\n', '\r', '\r\n', '\t', 'x'];
+
+    test('agrees on varied random content and indices', () => {
+      const random = seededRandom(42);
+      for (let round = 0; round < 300; round++) {
+        const length = Math.floor(random() * 60);
+        let content = '';
+        for (let i = 0; i < length; i++) {
+          content += alphabet[Math.floor(random() * alphabet.length)];
+        }
+        for (let index = -3; index <= content.length + 3; index++) {
+          expect(getLineAndColumn(content, index)).toEqual(referenceGetLineAndColumn(content, index));
+        }
+      }
+    });
+
+    test.each([
+      ['index 0', 'ab\ncd', 0],
+      ['index on a newline', 'ab\ncd', 2],
+      ['index right after a newline', 'ab\ncd', 3],
+      ['index equal to length', 'ab\ncd', 5],
+      ['index greater than length', 'ab\ncd', 9],
+      ['negative index', 'ab\ncd', -4],
+      ['empty content', '', 0],
+      ['empty content with index past end', '', 4],
+      ['CRLF newline', 'ab\r\ncd', 4],
+      ['CRLF index on the newline pair', 'ab\r\ncd', 3],
+      ['trailing newline at end', 'ab\n', 3],
+      ['non-integer index', 'ab\ncd', 4.9],
+      ['undefined index', 'ab\ncd', undefined],
+    ])('%s', (_label, content, index) => {
+      expect(getLineAndColumn(content, index)).toEqual(referenceGetLineAndColumn(content, index));
+    });
+
+    test('alternating between two equal-length contents with different newline positions', () => {
+      const first = 'ab\ncdef\ng';
+      const second = 'abcd\nef\ng';
+      expect(first.length).toBe(second.length);
+      for (let round = 0; round < 3; round++) {
+        for (let index = -1; index <= first.length + 1; index++) {
+          expect(getLineAndColumn(first, index)).toEqual(referenceGetLineAndColumn(first, index));
+          expect(getLineAndColumn(second, index)).toEqual(referenceGetLineAndColumn(second, index));
+        }
+      }
+      expect(getLineAndColumn(first, 4)).not.toEqual(getLineAndColumn(second, 4));
+    });
+  });
+
+  test('does not re-split the content on every call', () => {
+    const content = 'line one\nline two\nline three\n' + 'z'.repeat(20);
+    const splitSpy = jest.spyOn(String.prototype, 'split');
+    try {
+      for (let index = 0; index < 200; index++) {
+        getLineAndColumn(content, index % content.length);
+      }
+      expect(splitSpy).not.toHaveBeenCalled();
+    } finally {
+      splitSpy.mockRestore();
+    }
   });
 });
 
@@ -446,5 +522,104 @@ describe('createLRUCache', () => {
     expect(cache.get(123)).toBe('number key');
     expect(cache.get('a')).toBeNull();
     expect(cache.get(objKey)).toEqual({ data: 'object key' });
+  });
+});
+
+describe('decodeWithOriginalMap', () => {
+  const BS = '\\';
+
+  test('leaves plain text, bare u00XX and escaped backslashes unchanged', () => {
+    expect(decodeWithOriginalMap('menu0041').text).toBe('menu0041');
+    expect(decodeWithOriginalMap(`${BS}${BS}x41`).text).toBe(`${BS}${BS}x41`);
+    expect(decodeWithOriginalMap(`${BS}${BS}u0041`).text).toBe(`${BS}${BS}u0041`);
+    expect(decodeWithOriginalMap('plain').text).toBe('plain');
+  });
+
+  test('decodes \\xNN, \\uNNNN, \\u{...} and \\/', () => {
+    expect(decodeWithOriginalMap(`${BS}x41KIA`).text).toBe('AKIA');
+    expect(decodeWithOriginalMap(`${BS}u0041`).text).toBe('A');
+    expect(decodeWithOriginalMap(`${BS}u{41}`).text).toBe('A');
+    expect(decodeWithOriginalMap(`${BS}x2fadmin`).text).toBe('/admin');
+    expect(decodeWithOriginalMap(`${BS}/`).text).toBe('/');
+  });
+
+  test('decodes an astral code point from \\u{...} into a surrogate pair', () => {
+    expect(decodeWithOriginalMap(`${BS}u{1F600}`).text).toBe('\u{1F600}');
+  });
+
+  test('leaves backslash escapes alone when they decode to a quote, backslash, control char or line separator', () => {
+    for (const esc of [`${BS}x5c`, `${BS}x0a`, `${BS}u2028`, `${BS}u2029`, `${BS}x7f`]) {
+      expect(decodeWithOriginalMap(`a${esc}b`).text).toBe(`a${esc}b`);
+    }
+  });
+
+  test('decodes escaped quotes so JSON-in-JS keeps its delimiters', () => {
+    expect(decodeWithOriginalMap(`${BS}x22url${BS}x22`).text).toBe('"url"');
+    expect(decodeWithOriginalMap(`${BS}x27a${BS}x27`).text).toBe("'a'");
+    expect(decodeWithOriginalMap(`${BS}x60a${BS}x60`).text).toBe('`a`');
+  });
+
+  test('does not re-decode the output of an escape (single pass)', () => {
+    expect(decodeWithOriginalMap(`${BS}x5cx41`).text).toBe(`${BS}x5cx41`);
+    expect(decodeWithOriginalMap('&amp;lt;').text).toBe('&lt;');
+  });
+
+  test('decodes %XX one at a time and leaves undecodable sequences as they are', () => {
+    expect(decodeWithOriginalMap('%41%42').text).toBe('AB');
+    expect(decodeWithOriginalMap('%E0%A4%A').text).toBe('%E0%A4%A');
+    expect(decodeWithOriginalMap('%E0').text).toBe('%E0');
+  });
+
+  test('decodes the supported HTML entities only', () => {
+    expect(decodeWithOriginalMap('&lt;&gt;&amp;&quot;&apos;').text).toBe('<>&"\'');
+    expect(decodeWithOriginalMap('&#65;&#x42;').text).toBe('AB');
+    expect(decodeWithOriginalMap('&nbsp;&copy;').text).toBe('&nbsp;&copy;');
+    expect(decodeWithOriginalMap('&#x110000;').text).toBe('&#x110000;');
+    expect(decodeWithOriginalMap('&#xD800;').text).toBe('&#xD800;');
+  });
+
+  test('maps a span that starts and ends in plain text', () => {
+    const decoded = decodeWithOriginalMap(`ab${BS}x41cd`);
+    expect(decoded.text).toBe('abAcd');
+    expect(decoded.toOriginalSpan(3, 2)).toEqual({ start: 6, length: 2 });
+    expect(decoded.toOriginalSpan(0, 2)).toEqual({ start: 0, length: 2 });
+  });
+
+  test('maps a span covering a whole decoded sequence to its full original length', () => {
+    const decoded = decodeWithOriginalMap(`${BS}x41KIA`);
+    expect(decoded.text).toBe('AKIA');
+    expect(decoded.toOriginalSpan(0, 4)).toEqual({ start: 0, length: 7 });
+    expect(decoded.toOriginalSpan(0, 1)).toEqual({ start: 0, length: 4 });
+  });
+
+  test('extends a span that ends inside a decoded sequence to the end of that sequence', () => {
+    const decoded = decodeWithOriginalMap(`a${BS}x41b`);
+    expect(decoded.text).toBe('aAb');
+    expect(decoded.toOriginalSpan(0, 2)).toEqual({ start: 0, length: 5 });
+  });
+
+  test('does not include a sequence when the span ends exactly where it starts', () => {
+    const decoded = decodeWithOriginalMap(`a${BS}x41b`);
+    expect(decoded.toOriginalSpan(0, 1)).toEqual({ start: 0, length: 1 });
+  });
+
+  test('starts a span inside a sequence at the sequence start', () => {
+    const decoded = decodeWithOriginalMap(`a${BS}x41b`);
+    expect(decoded.toOriginalSpan(1, 1)).toEqual({ start: 1, length: 4 });
+    expect(decoded.toOriginalSpan(2, 1)).toEqual({ start: 5, length: 1 });
+  });
+
+  test('maps zero-length spans', () => {
+    const decoded = decodeWithOriginalMap(`a${BS}x41b`);
+    expect(decoded.toOriginalSpan(1, 0)).toEqual({ start: 1, length: 0 });
+    expect(decoded.toOriginalSpan(3, 0)).toEqual({ start: 6, length: 0 });
+  });
+
+  test('maps spans across several sequences', () => {
+    const str = `${BS}x2fa%20${BS}u0062`;
+    const decoded = decodeWithOriginalMap(str);
+    expect(decoded.text).toBe('/a b');
+    const whole = decoded.toOriginalSpan(0, decoded.text.length);
+    expect(str.slice(whole.start, whole.start + whole.length)).toBe(str);
   });
 });

@@ -1,5 +1,5 @@
 import { isScannable as isScannableFunc } from '../utils/coreUtils.js';
-import { PASSIVE_SCAN_RESULT_PREFIX } from '../utils/constants.js';
+import { PASSIVE_SCAN_RESULT_PREFIX, SCANNING_MARKER_STALE_MS } from '../utils/constants.js';
 import {
   createElement,
   createText,
@@ -292,13 +292,15 @@ export function renderContent(storedData, findingsList, isScannable = true, isPa
 
   const rescanButton = document.getElementById('rescan-passive-btn');
   const findingsCountSpan = document.getElementById('findings-count');
+  const isInterruptedScan = storedData?.status === 'scanning' &&
+    (typeof storedData.timestamp !== 'number' || Date.now() - storedData.timestamp > SCANNING_MARKER_STALE_MS);
 
   if (!isScannable) {
     findingsList.innerHTML = '<div class="no-findings"><span>This page type (e.g., chrome://, edge:// or excluded URL) cannot be scanned for secrets.</span></div>';
     return;
   }
 
-  if (!storedData || !storedData.status) {
+  if (!storedData || !storedData.status || isInterruptedScan) {
     if (!isPassiveScanningEnabled) {
       findingsList.innerHTML = `
                 <div class="no-findings">
@@ -401,11 +403,15 @@ export function renderContent(storedData, findingsList, isScannable = true, isPa
       button.onclick = async () => {
         const viewerUrl = chrome.runtime.getURL('src/source-viewer/source-viewer.html');
         const fullContent = contentMap[finding.source];
+        const hasSpan = Number.isInteger(rawFinding.start) && Number.isInteger(rawFinding.length);
+        const secretText = hasSpan
+          ? fullContent.slice(rawFinding.start, rawFinding.start + rawFinding.length)
+          : finding.secret;
 
         const storageKey = generateStorageKey('source-viewer');
         const dataToStore = {
           content: fullContent,
-          secret: finding.secret,
+          secret: secretText,
           source: finding.source
         };
         await chrome.storage.local.set({ [storageKey]: dataToStore });

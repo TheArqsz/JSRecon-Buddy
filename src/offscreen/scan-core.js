@@ -1,4 +1,4 @@
-import { shannonEntropy, getLineAndColumn, matchAllWithTimeout } from '../utils/coreUtils.js';
+import { shannonEntropy, getLineAndColumn, matchAllWithTimeout, decodeWithOriginalMap } from '../utils/coreUtils.js';
 
 /**
  * Executes the CPU-intensive secret scanning logic asynchronously.
@@ -21,10 +21,11 @@ export async function performScan(allContentSources, secretRules) {
   for (const { source, content, isTooLarge } of allContentSources) {
     if (!content || isTooLarge) continue;
 
+    const decoded = decodeWithOriginalMap(content);
     for (const rule of secretRules) {
       let matchCount = 0;
       try {
-        const matches = matchAllWithTimeout(rule.regex, content);
+        const matches = matchAllWithTimeout(rule.regex, decoded.text);
         for (const match of matches) {
           if (matchCount++ > MAX_MATCHES_PER_RULE) {
             console.warn(`[JS Recon Buddy] Rule ${rule.id} exceeds max matches for ${source} - skipping remaining`);
@@ -37,8 +38,8 @@ export async function performScan(allContentSources, secretRules) {
             continue;
           }
 
-          const { line, column } = getLineAndColumn(content, match.index);
-          findings.push({
+          const { line, column } = getLineAndColumn(content, decoded.toOriginalSpan(match.index, match[0].length).start);
+          const finding = {
             id: rule.id,
             description: rule.description,
             secret: secret,
@@ -46,7 +47,15 @@ export async function performScan(allContentSources, secretRules) {
             isSourceTooLarge: isTooLarge,
             line: line,
             column: column
-          });
+          };
+          if (secret) {
+            const secretSpan = decoded.toOriginalSpan(match.index + match[0].indexOf(secret), secret.length);
+            if (content.slice(secretSpan.start, secretSpan.start + secretSpan.length) !== secret) {
+              finding.start = secretSpan.start;
+              finding.length = secretSpan.length;
+            }
+          }
+          findings.push(finding);
         }
       } catch (error) {
         console.warn('[JS Recon Buddy] Error processing rule %s on %s: %s', rule.id, source, error.message);

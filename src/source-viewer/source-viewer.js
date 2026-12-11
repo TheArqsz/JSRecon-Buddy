@@ -29,6 +29,18 @@ export const getLanguageFromSource = (source) => {
 };
 
 /**
+ * Builds an XPath 1.0 string literal for a value, using concat() when both quote types occur.
+ * @param {string} value - The text to quote.
+ * @returns {string} An XPath expression that evaluates to `value`.
+ */
+export const toXPathLiteral = (value) => {
+  if (!value.includes('"')) return `"${value}"`;
+  if (!value.includes("'")) return `'${value}'`;
+  const parts = value.split('"').map((part) => `"${part}"`);
+  return `concat(${parts.join(`, '"', `)})`;
+};
+
+/**
  * @description Main logic for the source viewer page. It reads a storage key from the URL hash,
  * fetches the corresponding content and secret from local storage, renders the content
  * into the DOM, and then uses Prism.js to syntax highlight the code and scroll to the secret.
@@ -56,18 +68,13 @@ export async function initializeViewer() {
 
     if (content) {
       const language = getLanguageFromSource(source);
-      const escapedSecret = escapeHTML(secret);
-      const updatedContent = content.replace(
-        new RegExp(escapedSecret.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'g'),
-        escapedSecret
-      );
       codeEl.className = `language-${language}`;
-      codeEl.textContent = updatedContent;
+      codeEl.textContent = content;
 
       setTimeout(() => {
         Prism.highlightElement(codeEl, false, function () {
           if (secret) {
-            const xpath = `//text()[contains(., ${JSON.stringify(secret)})]`;
+            const xpath = `//text()[contains(., ${toXPathLiteral(secret)})]`;
             const result = document.evaluate(xpath, codeEl, null, XPathResult.ORDERED_NODE_ITERATOR_TYPE, null);
 
             let currentNode = result.iterateNext();

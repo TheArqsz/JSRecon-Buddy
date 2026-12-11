@@ -64,3 +64,10 @@ export const MAX_SCAN_TIME_MS = 30 * 1000;
  * @type {number}
  */
 export const MAX_FRAME_SCRAPE_TIME_MS = 3 * 1000;
+
+/**
+ * @description How long after a main document's DOMContentLoaded the passive scan waits for
+ * the load event before starting anyway, so a hung resource cannot block the scan.
+ * @type {number}
+ */
+export const PASSIVE_LOAD_GRACE_MS = 3 * 1000;

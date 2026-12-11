@@ -67,6 +67,8 @@ describe('Firefox Worker Code Path', () => {
       scripting: { executeScript: jest.fn(), insertCSS: jest.fn() },
       webNavigation: {
         onCompleted: { addListener: jest.fn(fn => { webNavigationListener = fn; }) },
+        onDOMContentLoaded: { addListener: jest.fn() },
+        onCommitted: { addListener: jest.fn() },
         onHistoryStateUpdated: { addListener: jest.fn() }
       },
       offscreen: {
@@ -166,6 +168,8 @@ describe('Firefox Worker Code Path', () => {
       scripting: { executeScript: jest.fn(), insertCSS: jest.fn() },
       webNavigation: {
         onCompleted: { addListener: jest.fn(fn => { webNavigationListener = fn; }) },
+        onDOMContentLoaded: { addListener: jest.fn() },
+        onCommitted: { addListener: jest.fn() },
         onHistoryStateUpdated: { addListener: jest.fn() }
       },
       offscreen: {
@@ -288,6 +292,8 @@ describe('Firefox Worker Code Path', () => {
       scripting: { executeScript: jest.fn(), insertCSS: jest.fn() },
       webNavigation: {
         onCompleted: { addListener: jest.fn(fn => { webNavigationListener = fn; }) },
+        onDOMContentLoaded: { addListener: jest.fn() },
+        onCommitted: { addListener: jest.fn() },
         onHistoryStateUpdated: { addListener: jest.fn() }
       },
       offscreen: {
@@ -444,6 +450,8 @@ describe('Firefox scan outcome storage', () => {
       },
       webNavigation: {
         onCompleted: { addListener: jest.fn(fn => { webNavigationListener = fn; }) },
+        onDOMContentLoaded: { addListener: jest.fn() },
+        onCommitted: { addListener: jest.fn() },
         onHistoryStateUpdated: { addListener: jest.fn() }
       },
       offscreen: {
@@ -590,5 +598,65 @@ describe('Firefox scan outcome storage', () => {
     }
 
     expect(store.get(KEY)?.status).not.toBe('scanning');
+  });
+
+  test('Firefox: action icons are loaded from src/icons', async () => {
+    let committedListener;
+    global.browser = {
+      runtime: {
+        getBrowserInfo: jest.fn().mockResolvedValue({ name: 'Firefox' }),
+        getURL: jest.fn(path => `moz-extension://fake-id/${path}`)
+      }
+    };
+    global.Worker = jest.fn(() => ({ postMessage: jest.fn(), terminate: jest.fn(), onmessage: null, onerror: null }));
+    global.chrome = {
+      runtime: {
+        sendMessage: jest.fn(),
+        getContexts: jest.fn().mockResolvedValue([]),
+        getURL: jest.fn(path => `moz-extension://fake-id/${path}`),
+        onMessage: { addListener: jest.fn(), hasListeners: jest.fn().mockReturnValue(true) },
+        onStartup: { addListener: jest.fn() },
+        onInstalled: { addListener: jest.fn() }
+      },
+      tabs: {
+        get: jest.fn().mockResolvedValue({ id: 1, url: 'https://example.com' }),
+        query: jest.fn().mockResolvedValue([]),
+        create: jest.fn(),
+        onUpdated: { addListener: jest.fn() },
+        onActivated: { addListener: jest.fn() },
+        onRemoved: { addListener: jest.fn() }
+      },
+      storage: {
+        local: { get: jest.fn().mockResolvedValue({}), set: jest.fn().mockResolvedValue(), remove: jest.fn() },
+        sync: { get: jest.fn().mockResolvedValue({}), set: jest.fn() },
+        session: { get: jest.fn().mockResolvedValue({}) }
+      },
+      action: { setIcon: jest.fn(), setBadgeText: jest.fn(), setBadgeBackgroundColor: jest.fn(), setTitle: jest.fn() },
+      scripting: { executeScript: jest.fn(), insertCSS: jest.fn() },
+      webNavigation: {
+        onCompleted: { addListener: jest.fn() },
+        onCommitted: { addListener: jest.fn(fn => { committedListener = fn; }) },
+        onDOMContentLoaded: { addListener: jest.fn() },
+        onHistoryStateUpdated: { addListener: jest.fn() }
+      },
+      offscreen: { createDocument: jest.fn(), closeDocument: jest.fn(), hasDocument: jest.fn().mockResolvedValue(false) }
+    };
+    jest.unstable_mockModule('../src/utils/coreUtils.js', () => ({
+      escapeHTML: jest.fn(),
+      matchAllWithTimeout: jest.fn(),
+      decodeWithOriginalMap: jest.fn(),
+      isScannable: jest.fn().mockResolvedValue(true),
+      isScanningGloballyEnabled: jest.fn().mockResolvedValue(true),
+      isPassiveScanningEnabled: jest.fn().mockResolvedValue(true),
+      createLRUCache: jest.fn(() => new Map()),
+    }));
+    jest.unstable_mockModule('../src/utils/rules.js', () => ({ secretRules: [] }));
+
+    await import('../src/background.js');
+    await committedListener({ tabId: 1, frameId: 0, url: 'https://example.com' });
+    await new Promise(r => setTimeout(r, 0));
+
+    expect(chrome.action.setIcon).toHaveBeenCalledWith({ tabId: 1, path: 'src/icons/icon-scanning-128.png' });
+    delete global.browser;
   });
 });

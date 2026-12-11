@@ -329,6 +329,20 @@
         }
         delete results['Potential NPM Packages'];
 
+        const tagUrls = Array.from(document.querySelectorAll('script[src]'), (tag) => tag.src);
+        const blockedUrls = new Set(await chrome.runtime.sendMessage({
+          type: 'CLASSIFY_URLS',
+          urls: [...tagUrls, ...(results['Source Maps']?.keys() ?? []), ...(manifestUrl ? [manifestUrl] : [])]
+        }) ?? []);
+        if (results['Source Maps']) {
+          for (const url of results['Source Maps'].keys()) {
+            if (blockedUrls.has(url)) results['Source Maps'].delete(url);
+          }
+        }
+        if (blockedUrls.size > 0) {
+          results['Local/Private References'] = new Map([...blockedUrls].map((url) => [url, []]));
+        }
+
         const key = getCacheKey(CACHE_KEY_PREFIX, window.location.href);
         await setCachedResults(
           key,
@@ -637,6 +651,11 @@
           title: "[S] External Scripts",
           formatter: (safe, occ, raw) => createText(raw),
           copySelector: "details > ul > li > a",
+        },
+        {
+          key: "Local/Private References",
+          title: "[!] Local/Private References",
+          copySelector: "details > ul > li",
         },
         {
           key: "Inline Scripts",
@@ -1142,6 +1161,10 @@
             li.textContent = safeItem;
           }
           ul.appendChild(li);
+        });
+      } else if (title.includes("Local/Private References")) {
+        findingsMap.forEach((_, item) => {
+          ul.appendChild(createElement("li", "", item));
         });
       } else if (title.includes("Inline Scripts")) {
         findingsMap.forEach((_, item) => {

@@ -1,4 +1,5 @@
 import { secretRules } from './utils/rules.js';
+import { isFetchAllowed, isBlockedHttpUrl } from './utils/urlPolicy.js';
 import {
   isScannable,
   isScanningGloballyEnabled,
@@ -250,15 +251,22 @@ async function migrateOldStorageFormat() {
  * @param {string} [options.method] - Native fetch option (GET, POST, etc).
  * @param {object} [options.headers] - Native fetch option.
  * @param {string} [options.credentials] - Native fetch option.
+ * @param {string} [options.pageUrl] - The scanned page's URL, used by the URL policy.
  * @returns {Promise<string|Response|null>} A promise that resolves with the specified response type, or null on error.
  */
 export function throttledFetch(url, options = {}) {
-  const { responseType = 'text', ...fetchOptions } = options;
+  const { responseType = 'text', pageUrl, ...fetchOptions } = options;
+
+  if (!isFetchAllowed(url, pageUrl)) {
+    console.warn(`[JS Recon Buddy] Blocked fetch of ${url}: private or unsafe address`);
+    return Promise.resolve(null);
+  }
 
   return new Promise((resolve) => {
     fetchQueue.push({
       url,
       resolve,
+      pageUrl,
       responseType: options.responseType || 'text',
       method: options.method || 'GET',
       fetchOptions: fetchOptions
@@ -309,6 +317,8 @@ async function readLimitedText(response, limitBytes) {
   return new TextDecoder().decode(merged);
 }
 
+const redirectBlocks = new Map();
+
 /**
  * Processes the fetch queue, handling different response types.
  * It ensures the number of active fetches does not exceed MAX_CONCURRENT_FETCHES
@@ -320,10 +330,21 @@ function processFetchQueue() {
   }
 
   activeFetches++;
-  const { url, resolve, responseType, method, fetchOptions } = fetchQueue.shift();
+  const { url, resolve, pageUrl, responseType, method, fetchOptions } = fetchQueue.shift();
 
   fetch(url, { method: method, ...fetchOptions })
-    .then(response => {
+    .then(async response => {
+      const finalUrl = response.url || url;
+      if (!isFetchAllowed(finalUrl, pageUrl)) {
+        console.warn(`[JS Recon Buddy] Blocked response from ${finalUrl}: private or unsafe address`);
+        if (pageUrl && isBlockedHttpUrl(finalUrl, pageUrl)) {
+          if (!redirectBlocks.has(pageUrl)) redirectBlocks.set(pageUrl, new Set());
+          redirectBlocks.get(pageUrl).add(finalUrl);
+        }
+        try { await response.body?.cancel(); } catch {}
+        return null;
+      }
+
       if (method === 'HEAD') {
         if (responseType === 'response') {
           return response;
@@ -840,7 +861,7 @@ async function processScanQueue() {
       if (!injectionResults?.[0]?.result) {
         throw new Error('Page content could not be read');
       }
-      await runPassiveScan(injectionResults[0].result, tab.id, storageKey, sessionCacheKey, previousResult);
+      await runPassiveScan(injectionResults[0].result, tab.id, storageKey, sessionCacheKey, previousResult, tab.url);
     })();
 
     ownScanPromise = scanPromise;
@@ -891,7 +912,7 @@ async function processScanQueue() {
  * @param {object|null} [previousResult=null] The complete result stored before this scan started.
  * @returns {Promise<void>} A promise that resolves when the scan coordination is complete and the UI is updated.
  */
-async function runPassiveScan(pageData, tabId, storageKey, sessionCacheKey, previousResult = null) {
+async function runPassiveScan(pageData, tabId, storageKey, sessionCacheKey, previousResult = null, pageUrl) {
   if (!tabId) {
     return;
   }
@@ -905,7 +926,7 @@ async function runPassiveScan(pageData, tabId, storageKey, sessionCacheKey, prev
   ];
 
   const externalScriptPromises = pageData.externalScripts.map(url =>
-    throttledFetch(url).then(content => {
+    throttledFetch(url, { pageUrl }).then(content => {
       if (content) {
         return { source: url, content, isTooLarge: false };
       }
@@ -1303,7 +1324,7 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
 
   if (request.type === "FETCH_SCRIPTS") {
     const fetchPromises = request.urls.map(url =>
-      throttledFetch(url)
+      throttledFetch(url, { pageUrl: sender.tab?.url })
         .then(code => (code ? { source: url, code } : null))
         .catch(() => null)
     );
@@ -1316,7 +1337,7 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
   if (request.type === 'FETCH_FROM_CONTENT_SCRIPT') {
     (async () => {
       try {
-        const response = await throttledFetch(request.url, { responseType: 'response' });
+        const response = await throttledFetch(request.url, { responseType: 'response', pageUrl: sender.tab?.url });
 
         if (!response) {
           throw new Error('Network request failed or was throttled.');
@@ -1365,6 +1386,14 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
     });
   }
 
+  if (request.type === 'CLASSIFY_URLS') {
+    const pageUrl = sender.tab?.url;
+    const redirected = [...(redirectBlocks.get(pageUrl) ?? [])];
+    redirectBlocks.delete(pageUrl);
+    sendResponse([...request.urls.filter(url => isBlockedHttpUrl(url, pageUrl)), ...redirected]);
+    return false;
+  }
+
   if (request.type === 'VERIFY_NPM_PACKAGES') {
     (async () => {
       const packageNames = request.packages;
@@ -1397,7 +1426,7 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
   if (request.type === 'FETCH_NEXTJS_MANIFEST') {
     (async () => {
       try {
-        const manifestContent = await throttledFetch(request.url);
+        const manifestContent = await throttledFetch(request.url, { pageUrl: sender.tab?.url });
         if (!manifestContent) {
           throw new Error('Manifest content could not be fetched or was empty.');
         }
@@ -1415,7 +1444,8 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
         try {
           const response = await throttledFetch(url, {
             method: 'HEAD',
-            responseType: 'response'
+            responseType: 'response',
+            pageUrl: sender.tab?.url
           });
 
           if (!response) {

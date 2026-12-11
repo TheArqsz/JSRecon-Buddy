@@ -927,7 +927,7 @@ async function runPassiveScan(pageData, tabId, storageKey, sessionCacheKey) {
     resetOffscreenTimeout();
   } else {
     const scanWorker = new Worker(
-      browser.runtime.getURL("src/offscreen/firefox-scan-worker.js"),
+      browser.runtime.getURL("src/offscreen/regex-worker.js"),
       { type: 'module' }
     );
 

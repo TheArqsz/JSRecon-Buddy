@@ -13,7 +13,7 @@ const self = {
 };
 global.self = self;
 
-await import('../../src/offscreen/firefox-scan-worker.js');
+await import('../../src/offscreen/regex-worker.js');
 
 describe('Firefox Scan Worker', () => {
 
@@ -21,7 +21,7 @@ describe('Firefox Scan Worker', () => {
     self.postMessage.mockClear();
   });
 
-  test('should process a scan request and post a success message with findings', () => {
+  test('should process a scan request and post a success message with findings', async () => {
     const event = {
       data: {
         allContentSources: [{
@@ -38,7 +38,7 @@ describe('Firefox Scan Worker', () => {
       },
     };
 
-    self.onmessage(event);
+    await self.onmessage(event);
 
     expect(self.postMessage).toHaveBeenCalledTimes(1);
     const response = self.postMessage.mock.calls[0][0];
@@ -48,7 +48,7 @@ describe('Firefox Scan Worker', () => {
     expect(response.data[0].secret).toBe('API_KEY_12345');
   });
 
-  test('should post an error message if an exception occurs during scanning', () => {
+  test('should post an error message if an exception occurs during scanning', async () => {
     const event = {
       data: {
         allContentSources: [],
@@ -56,7 +56,7 @@ describe('Firefox Scan Worker', () => {
       },
     };
 
-    self.onmessage(event);
+    await self.onmessage(event);
 
     expect(self.postMessage).toHaveBeenCalledTimes(1);
     const response = self.postMessage.mock.calls[0][0];
@@ -64,7 +64,7 @@ describe('Firefox Scan Worker', () => {
     expect(response.message).toContain('is not a function');
   });
 
-  test('should correctly handle requests with no findings', () => {
+  test('should correctly handle requests with no findings', async () => {
     const event = {
       data: {
         allContentSources: [{
@@ -79,14 +79,14 @@ describe('Firefox Scan Worker', () => {
       },
     };
 
-    self.onmessage(event);
+    await self.onmessage(event);
 
     const response = self.postMessage.mock.calls[0][0];
     expect(response.status).toBe('success');
     expect(response.data.length).toBe(0);
   });
 
-  test('should skip a finding if its entropy is below the rule threshold', () => {
+  test('should skip a finding if its entropy is below the rule threshold', async () => {
     const event = {
       data: {
         allContentSources: [{
@@ -104,7 +104,7 @@ describe('Firefox Scan Worker', () => {
       },
     };
 
-    self.onmessage(event);
+    await self.onmessage(event);
 
     expect(self.postMessage).toHaveBeenCalledTimes(1);
     const response = self.postMessage.mock.calls[0][0];
@@ -113,7 +113,7 @@ describe('Firefox Scan Worker', () => {
     expect(response.data.length).toBe(0);
   });
 
-  test('should skip content sources that are empty or marked as too large', () => {
+  test('should skip content sources that are empty or marked as too large', async () => {
     const event = {
       data: {
         allContentSources: [
@@ -141,7 +141,7 @@ describe('Firefox Scan Worker', () => {
       },
     };
 
-    self.onmessage(event);
+    await self.onmessage(event);
 
     expect(self.postMessage).toHaveBeenCalledTimes(1);
     const response = self.postMessage.mock.calls[0][0];
@@ -149,5 +149,52 @@ describe('Firefox Scan Worker', () => {
     expect(response.status).toBe('success');
     expect(response.data.length).toBe(1);
     expect(response.data[0].secret).toBe('API_KEY_98765');
+  });
+});
+
+describe('Firefox Scan Worker (match cap and rule isolation)', () => {
+  beforeEach(() => {
+    self.postMessage.mockClear();
+  });
+
+  test('caps the findings of one rule at the scan-core limit', async () => {
+    const warn = jest.spyOn(console, 'warn').mockImplementation(() => {});
+    try {
+      await self.onmessage({
+        data: {
+          allContentSources: [{ source: 'big.js', content: 'x'.repeat(1500), isTooLarge: false }],
+          serializableRules: [{ id: 'x-rule', regex: { source: 'x', flags: 'g' }, group: 0 }],
+        },
+      });
+    } finally {
+      warn.mockRestore();
+    }
+
+    const response = self.postMessage.mock.calls.at(-1)[0];
+    expect(response.status).toBe('success');
+    expect(response.data).toHaveLength(1001);
+  });
+
+  test('a rule that throws does not stop later rules from reporting', async () => {
+    const { matchAllWithTimeout } = await import('../../src/utils/coreUtils.js');
+    matchAllWithTimeout.mockImplementationOnce(() => { throw new Error('boom'); });
+    const warn = jest.spyOn(console, 'warn').mockImplementation(() => {});
+    try {
+      await self.onmessage({
+        data: {
+          allContentSources: [{ source: 'app.js', content: 'const k = "API_KEY_555";', isTooLarge: false }],
+          serializableRules: [
+            { id: 'broken-rule', regex: { source: 'broken', flags: 'g' }, group: 0 },
+            { id: 'api-key-rule', regex: { source: 'API_KEY_\\d+', flags: 'g' }, group: 0 },
+          ],
+        },
+      });
+    } finally {
+      warn.mockRestore();
+    }
+
+    const response = self.postMessage.mock.calls.at(-1)[0];
+    expect(response.status).toBe('success');
+    expect(response.data.map(finding => finding.id)).toEqual(['api-key-rule']);
   });
 });

@@ -264,6 +264,46 @@ describe('Popup UI and Logic', () => {
       expect(window.close).toHaveBeenCalledTimes(1);
     });
 
+    test('should pass the original slice of the source to the viewer when the finding has start and length', async () => {
+      const findingsList = document.getElementById('findings-list');
+      const escaped = 'AKIAIOSFODNN7EXAMPL\\x45';
+      const content = `const k = "${escaped}";`;
+      renderContent({
+        status: 'complete',
+        results: [{
+          id: 'aws-access-token',
+          secret: 'AKIAIOSFODNN7EXAMPLE',
+          source: 'app.js',
+          isSourceTooLarge: false,
+          start: 11,
+          length: escaped.length
+        }],
+        contentMap: { 'app.js': content }
+      }, findingsList, true, true);
+
+      findingsList.querySelector('.btn-primary').click();
+      await flushPromises();
+
+      const [[stored]] = chrome.storage.local.set.mock.calls;
+      expect(Object.values(stored)[0]).toEqual({ content, secret: escaped, source: 'app.js' });
+    });
+
+    test('should fall back to the finding secret when the finding has no start', async () => {
+      const findingsList = document.getElementById('findings-list');
+      const content = 'const secret = "VALID_SECRET";';
+      renderContent({
+        status: 'complete',
+        results: [{ id: 'old-cache', secret: 'VALID_SECRET', source: 'app.js', isSourceTooLarge: false }],
+        contentMap: { 'app.js': content }
+      }, findingsList, true, true);
+
+      findingsList.querySelector('.btn-primary').click();
+      await flushPromises();
+
+      const [[stored]] = chrome.storage.local.set.mock.calls;
+      expect(Object.values(stored)[0]).toEqual({ content, secret: 'VALID_SECRET', source: 'app.js' });
+    });
+
     test('should not throw an error if the reload button is missing after render', () => {
       const findingsList = document.getElementById('findings-list');
 

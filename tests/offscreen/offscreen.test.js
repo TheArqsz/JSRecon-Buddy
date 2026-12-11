@@ -5,6 +5,7 @@ jest.unstable_mockModule('../../src/utils/coreUtils.js', () => ({
   shannonEntropy: jest.fn(str => str.length > 5 ? 5 : 3),
   getLineAndColumn: jest.fn(() => ({ line: 1, column: 1 })),
   matchAllWithTimeout: jest.fn((regex, content) => [...content.matchAll(regex)]),
+  decodeWithOriginalMap: jest.fn(str => ({ text: str, toOriginalSpan: (start, length) => ({ start, length }) })),
 }));
 
 const { performScan, runScanInWorker } = await import('../../src/offscreen/offscreen.js');

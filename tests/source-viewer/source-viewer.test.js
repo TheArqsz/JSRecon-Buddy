@@ -3,7 +3,8 @@ import { describe, test, expect, beforeEach, jest } from '@jest/globals';
 import {
   escapeHTML,
   getLanguageFromSource,
-  initializeViewer
+  initializeViewer,
+  toXPathLiteral
 } from '../../src/source-viewer/source-viewer.js';
 
 global.Prism = {
@@ -15,6 +16,21 @@ global.Prism = {
 };
 
 describe('Source Viewer Utilities', () => {
+  describe('toXPathLiteral', () => {
+    test('should quote a string without quotes in double quotes', () => {
+      expect(toXPathLiteral('abc')).toBe('"abc"');
+    });
+    test('should keep backslashes verbatim', () => {
+      expect(toXPathLiteral('\\x41KIA')).toBe('"\\x41KIA"');
+    });
+    test('should use single quotes when the string contains double quotes', () => {
+      expect(toXPathLiteral('a"b')).toBe(`'a"b'`);
+    });
+    test('should use concat() when the string contains both quote types', () => {
+      expect(toXPathLiteral(`a"b'c`)).toBe(`concat("a", '"', "b'c")`);
+    });
+  });
+
   describe('escapeHTML', () => {
     test('should escape all special HTML characters', () => {
       const input = `<script>&'"</script>`;
@@ -88,6 +104,25 @@ describe('initializeViewer', () => {
       block: 'center',
       inline: 'center'
     });
+  });
+
+  test.each([
+    ['a backslash escape', '\\x41KIA', 'const k = "\\x41KIA";'],
+    ['a double quote', 'a"b', `const s = 'a"b';`],
+    ['ampersand and angle brackets', 'a&b<c>', 'x = "a&b<c>";'],
+    ['dollar signs (replacement pattern characters)', 'a$$b', 'const k = "a$$b";'],
+  ])('should highlight a secret containing %s', async (_label, secret, content) => {
+    window.location.hash = '#key-highlight';
+    chrome.storage.local.get.mockResolvedValue({
+      'key-highlight': { content, secret, source: 'config.js' }
+    });
+
+    await initializeViewer();
+    await new Promise(resolve => setTimeout(resolve, 20));
+
+    const highlightEl = document.getElementById('content-container').querySelector('.highlight');
+    expect(highlightEl).not.toBeNull();
+    expect(highlightEl.textContent).toBe(secret);
   });
 
   test('should display an error if no storage key is in the URL hash', async () => {

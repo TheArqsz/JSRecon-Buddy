@@ -13,7 +13,7 @@ const self = {
 };
 global.self = self;
 
-await import('../../src/offscreen/regex-worker.js');
+await import('../../src/offscreen/scan-worker.js');
 
 describe('Firefox Scan Worker', () => {
 

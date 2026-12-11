@@ -7,18 +7,18 @@ const self = {
 };
 global.self = self;
 
-await import('../../src/offscreen/firefox-scan-worker.js');
+await import('../../src/offscreen/regex-worker.js');
 
 // Assembled from parts so the repository contains no literal key.
 const KEY = 'AKIA' + 'IOSFODNN7EXAMPLE';
 const ESCAPED = 'AKIA' + 'IOSFODNN7EXAMPL\\x45';
 
 describe('Firefox Scan Worker (escape-aware)', () => {
-  test('finds an escaped key and maps its span back to the original text', () => {
+  test('finds an escaped key and maps its span back to the original text', async () => {
     const awsRule = secretRules.find(rule => rule.id === 'aws-access-token');
     const content = `const k = "${ESCAPED}";`;
 
-    self.onmessage({
+    await self.onmessage({
       data: {
         allContentSources: [{ source: 'app.js', content, isTooLarge: false }],
         serializableRules: [{

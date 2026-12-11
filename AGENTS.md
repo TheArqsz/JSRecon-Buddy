@@ -23,7 +23,7 @@ Load the repository root as an unpacked extension (`chrome://extensions`, or `ab
 
 Change these together. Tests do not catch a missed half.
 
-- **Passive scan loop exists twice.** Chromium runs `src/offscreen/scan-core.js` (via `offscreen.js` and `regex-worker.js`); Firefox runs its own copy in `src/offscreen/firefox-scan-worker.js`. The on-demand scan is a third path, `processScriptsAsync` in `src/utils/overlayUtils.js`.
+- **Passive scan engine is shared; the on-demand scan is not.** Both browsers run `src/offscreen/scan-core.js` through `src/offscreen/regex-worker.js`: Chromium reaches it from `offscreen.js`, Firefox starts it as a Worker in `background.js`. The on-demand scan is a separate copy, `processScriptsAsync` in `src/utils/overlayUtils.js`, and must change together with scan-core.
 - **Overlay imports.** `src/overlay/overlay.js` is injected with `chrome.scripting.executeScript` and loads modules with `await import(chrome.runtime.getURL(...))`, so it cannot use static `import`. Every module it loads, directly or transitively, must be listed in `web_accessible_resources` in `manifest.json`.
 - **Section titles are logic.** `renderSection` in `overlay.js` branches on title strings such as `[!] Potential Secrets`.
 - **One manifest, two browsers.** `background` declares both `service_worker` and `scripts` on purpose (`tests/manifest.test.js`). The packaging step in `.github/workflows/ci.yml` strips what each browser rejects. Only `manifest.json` and `src/` are packaged.

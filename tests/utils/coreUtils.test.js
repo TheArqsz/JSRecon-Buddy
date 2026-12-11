@@ -75,6 +75,81 @@ describe('getLineAndColumn', () => {
   test('should handle index 0 correctly', () => {
     expect(getLineAndColumn(multilineContent, 0)).toEqual({ line: 1, column: 1 });
   });
+
+  describe('matches the split-based reference', () => {
+    const referenceGetLineAndColumn = (content, index) => {
+      const lines = content.substring(0, index).split('\n');
+      return { line: lines.length, column: lines[lines.length - 1].length + 1 };
+    };
+
+    const seededRandom = (seed) => {
+      let state = seed;
+      return () => {
+        state = (state * 1103515245 + 12345) & 0x7fffffff;
+        return state / 0x7fffffff;
+      };
+    };
+
+    const alphabet = ['a', 'b', ' ', '\n', '\n', '\r', '\r\n', '\t', 'x'];
+
+    test('agrees on varied random content and indices', () => {
+      const random = seededRandom(42);
+      for (let round = 0; round < 300; round++) {
+        const length = Math.floor(random() * 60);
+        let content = '';
+        for (let i = 0; i < length; i++) {
+          content += alphabet[Math.floor(random() * alphabet.length)];
+        }
+        for (let index = -3; index <= content.length + 3; index++) {
+          expect(getLineAndColumn(content, index)).toEqual(referenceGetLineAndColumn(content, index));
+        }
+      }
+    });
+
+    test.each([
+      ['index 0', 'ab\ncd', 0],
+      ['index on a newline', 'ab\ncd', 2],
+      ['index right after a newline', 'ab\ncd', 3],
+      ['index equal to length', 'ab\ncd', 5],
+      ['index greater than length', 'ab\ncd', 9],
+      ['negative index', 'ab\ncd', -4],
+      ['empty content', '', 0],
+      ['empty content with index past end', '', 4],
+      ['CRLF newline', 'ab\r\ncd', 4],
+      ['CRLF index on the newline pair', 'ab\r\ncd', 3],
+      ['trailing newline at end', 'ab\n', 3],
+      ['non-integer index', 'ab\ncd', 4.9],
+      ['undefined index', 'ab\ncd', undefined],
+    ])('%s', (_label, content, index) => {
+      expect(getLineAndColumn(content, index)).toEqual(referenceGetLineAndColumn(content, index));
+    });
+
+    test('alternating between two equal-length contents with different newline positions', () => {
+      const first = 'ab\ncdef\ng';
+      const second = 'abcd\nef\ng';
+      expect(first.length).toBe(second.length);
+      for (let round = 0; round < 3; round++) {
+        for (let index = -1; index <= first.length + 1; index++) {
+          expect(getLineAndColumn(first, index)).toEqual(referenceGetLineAndColumn(first, index));
+          expect(getLineAndColumn(second, index)).toEqual(referenceGetLineAndColumn(second, index));
+        }
+      }
+      expect(getLineAndColumn(first, 4)).not.toEqual(getLineAndColumn(second, 4));
+    });
+  });
+
+  test('does not re-split the content on every call', () => {
+    const content = 'line one\nline two\nline three\n' + 'z'.repeat(20);
+    const splitSpy = jest.spyOn(String.prototype, 'split');
+    try {
+      for (let index = 0; index < 200; index++) {
+        getLineAndColumn(content, index % content.length);
+      }
+      expect(splitSpy).not.toHaveBeenCalled();
+    } finally {
+      splitSpy.mockRestore();
+    }
+  });
 });
 
 describe('getDOMAsText', () => {

@@ -370,7 +370,7 @@
         backgroundColor: 'rgba(0, 0, 0, 0.92)'
       });
       document.body.appendChild(shadowHost);
-      shadowRoot = shadowHost.attachShadow({ mode: "open" });
+      shadowRoot = shadowHost.attachShadow({ mode: "closed" });
 
       const overlayURL = chrome.runtime.getURL("src/overlay/overlay.html");
       const cssURL = chrome.runtime.getURL("src/overlay/overlay.css");
@@ -947,9 +947,9 @@
         const a = document.createElement('a');
         a.href = url;
         a.download = fileName.split('/').pop();
-        document.body.appendChild(a);
+        shadowRoot.appendChild(a);
         a.click();
-        document.body.removeChild(a);
+        shadowRoot.removeChild(a);
         URL.revokeObjectURL(url);
       });
 
@@ -983,9 +983,9 @@
         a.href = url;
         const mapName = sourceMapUrl.split('/').pop() || 'source-map';
         a.download = `${mapName}-dump.json`;
-        document.body.appendChild(a);
+        shadowRoot.appendChild(a);
         a.click();
-        document.body.removeChild(a);
+        shadowRoot.removeChild(a);
         URL.revokeObjectURL(url);
       });
 
@@ -1041,7 +1041,7 @@
             generateReconFilename(window.location.href),
           );
 
-          document.body.appendChild(downloadAnchorNode);
+          shadowRoot.appendChild(downloadAnchorNode);
           downloadAnchorNode.click();
           downloadAnchorNode.remove();
         },

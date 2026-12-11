@@ -38,6 +38,40 @@ describe('copyTextToClipboard', () => {
     delete document.execCommand;
   });
 
+  test('should answer the copy event with the text and leave no DOM behind', async () => {
+    Object.defineProperty(navigator, 'clipboard', { value: undefined, configurable: true });
+    const copied = [];
+    document.execCommand = jest.fn(() => {
+      const event = new Event('copy', { bubbles: true, cancelable: true });
+      event.clipboardData = { setData: (type, text) => copied.push([type, text]) };
+      document.body.dispatchEvent(event);
+      copied.push(['defaultPrevented', event.defaultPrevented]);
+    });
+    const bodyAppend = jest.spyOn(document.body, 'appendChild');
+
+    await utils.copyTextToClipboard('shadow text');
+
+    expect(copied).toEqual([['text/plain', 'shadow text'], ['defaultPrevented', true]]);
+    expect(bodyAppend).not.toHaveBeenCalled();
+    expect(document.querySelector('textarea')).toBeNull();
+    bodyAppend.mockRestore();
+    delete document.execCommand;
+  });
+
+  test('should remove its copy listener when execCommand fails without a copy event', async () => {
+    Object.defineProperty(navigator, 'clipboard', { value: undefined, configurable: true });
+    const setData = jest.fn();
+    document.execCommand = jest.fn(() => {
+      throw new Error('no user activation');
+    });
+
+    await utils.copyTextToClipboard('first');
+    document.body.dispatchEvent(Object.assign(new Event('copy', { bubbles: true }), { clipboardData: { setData } }));
+
+    expect(setData).not.toHaveBeenCalled();
+    delete document.execCommand;
+  });
+
   test('should log an error if the fallback execCommand fails', async () => {
     Object.defineProperty(navigator, 'clipboard', {
       value: undefined,

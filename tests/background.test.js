@@ -974,4 +974,261 @@ describe('Background Script Logic', () => {
       expect(typeof marker.timestamp).toBe('number');
     });
   });
+
+  describe('Scan outcome storage', () => {
+    const PAGE = 'https://site1.example.com/';
+    const KEY = `jsrb_passive_scan|${PAGE}`;
+    const PAGE2 = 'https://site1.example.com/next';
+    const KEY2 = `jsrb_passive_scan|${PAGE2}`;
+    const PAGE3 = 'https://site1.example.com/third';
+    const KEY3 = `jsrb_passive_scan|${PAGE3}`;
+    const deferred = () => {
+      let resolve;
+      const promise = new Promise(r => { resolve = r; });
+      return { promise, resolve };
+    };
+    let store;
+    let pageUrl;
+    let tabGone;
+    let consoleSpy;
+
+    const engineWith = (handler) => chrome.runtime.sendMessage.mockImplementation(
+      async message => (message.type === 'scanContent' ? handler() : undefined)
+    );
+
+    const settleScan = async () => {
+      await loadBackgroundScript();
+      await webNavigationCompleteListener({ tabId: 1, frameId: 0, url: PAGE });
+      await poll(() => expect(chrome.scripting.executeScript).toHaveBeenCalled());
+      await new Promise(resolve => setTimeout(resolve, 300));
+    };
+
+    beforeEach(() => {
+      jest.useRealTimers();
+      store = new Map();
+      pageUrl = PAGE;
+      tabGone = false;
+      chrome.tabs.get.mockImplementation(async id => {
+        if (tabGone) throw new Error(`No tab with id: ${id}.`);
+        return { id, url: pageUrl };
+      });
+      chrome.storage.local.get.mockImplementation(async key => ({ [key]: store.get(key) }));
+      chrome.storage.local.set.mockImplementation(async items => {
+        Object.entries(items).forEach(([key, value]) => store.set(key, value));
+      });
+      chrome.storage.local.remove.mockImplementation(async key => { store.delete(key); });
+      chrome.scripting.executeScript.mockResolvedValue([{
+        result: { html: '<html></html>', inlineScripts: [], externalScripts: [] }
+      }]);
+      chrome.runtime.sendMessage.mockImplementation(async message => (
+        message.type === 'scanContent' ? { status: 'success', data: [] } : undefined
+      ));
+      consoleSpy = {
+        log: jest.spyOn(console, 'log').mockImplementation(() => {}),
+        warn: jest.spyOn(console, 'warn').mockImplementation(() => {}),
+      };
+    });
+
+    afterEach(() => {
+      consoleSpy.log.mockRestore();
+      consoleSpy.warn.mockRestore();
+      chrome.tabs.get.mockReset().mockResolvedValue({ id: 1, url: 'https://example.com' });
+      chrome.scripting.executeScript.mockReset().mockResolvedValue();
+      chrome.storage.local.get.mockReset().mockResolvedValue({});
+      chrome.storage.local.set.mockReset().mockResolvedValue();
+      chrome.storage.local.remove.mockReset().mockResolvedValue();
+      chrome.runtime.sendMessage.mockReset();
+    });
+
+    test('a failed executeScript leaves an unavailable marker instead of scanning', async () => {
+      chrome.scripting.executeScript.mockRejectedValue(new Error('Cannot access contents of the page'));
+
+      await settleScan();
+
+      expect(store.get(KEY)).toEqual({ status: 'unavailable', timestamp: expect.any(Number) });
+      expect(consoleSpy.warn).toHaveBeenCalledWith(
+        expect.stringContaining('[JS Recon Buddy]'),
+        'Cannot access contents of the page'
+      );
+    });
+
+    test('a missing host permission is logged with console.log and leaves an unavailable marker', async () => {
+      chrome.scripting.executeScript.mockRejectedValue(new Error('Missing host permission for the tab'));
+
+      await settleScan();
+
+      expect(store.get(KEY)).toEqual({ status: 'unavailable', timestamp: expect.any(Number) });
+      expect(consoleSpy.log).toHaveBeenCalledWith(
+        expect.stringContaining('[JS Recon Buddy]'),
+        'Missing host permission for the tab'
+      );
+      expect(consoleSpy.warn).not.toHaveBeenCalledWith(expect.anything(), 'Missing host permission for the tab');
+    });
+
+    test('an empty scrape result leaves an unavailable marker', async () => {
+      chrome.scripting.executeScript.mockResolvedValue([]);
+
+      await settleScan();
+
+      expect(store.get(KEY)).toEqual({ status: 'unavailable', timestamp: expect.any(Number) });
+    });
+
+    test.each([
+      ['No tab with id: 1.'],
+      ['Invalid tab ID: 1.'],
+    ])('a closed tab (%s) during injection stores nothing and logs nothing as a warning', async (message) => {
+      chrome.scripting.executeScript.mockImplementation(async () => {
+        tabGone = true;
+        throw new Error(message);
+      });
+
+      await settleScan();
+
+      expect(store.has(KEY)).toBe(false);
+      expect(consoleSpy.warn).not.toHaveBeenCalledWith(expect.anything(), message);
+    });
+
+    test('an unavailable page gets the yellow icon with no badge and the unavailable title', async () => {
+      chrome.scripting.executeScript.mockRejectedValue(new Error('Cannot access contents of the page'));
+
+      await settleScan();
+
+      const lastIcon = chrome.action.setIcon.mock.calls.filter(([arg]) => arg.tabId === 1).at(-1)[0];
+      const lastBadge = chrome.action.setBadgeText.mock.calls.filter(([arg]) => arg.tabId === 1).at(-1)[0];
+      const lastTitle = chrome.action.setTitle.mock.calls.filter(([arg]) => arg.tabId === 1).at(-1)[0];
+      expect(lastIcon.path).toContain('icon-scanning-128.png');
+      expect(lastBadge.text).toBe('');
+      expect(lastTitle.title).toBe("This page can't be scanned");
+    });
+
+    test('an engine failure on a first scan stores unavailable instead of removing the entry', async () => {
+      engineWith(async () => ({ status: 'error', message: 'boom' }));
+
+      await settleScan();
+
+      expect(store.get(KEY)).toEqual({ status: 'unavailable', timestamp: expect.any(Number) });
+    });
+
+    test('a complete result stored while the scan runs is not overwritten by the failure', async () => {
+      const complete = { status: 'complete', results: [], contentMap: {}, timestamp: 1 };
+      chrome.scripting.executeScript.mockImplementation(async () => {
+        store.set(KEY, complete);
+        throw new Error('Cannot access contents of the page');
+      });
+
+      await settleScan();
+
+      expect(store.get(KEY)).toBe(complete);
+    });
+
+    test('a stored unavailable marker does not stop a later scan', async () => {
+      store.set(KEY, { status: 'unavailable', timestamp: Date.now() });
+
+      await settleScan();
+
+      expect(chrome.scripting.executeScript).toHaveBeenCalled();
+    });
+
+    test.each([
+      ['a throwing executeScript', () => {
+        chrome.scripting.executeScript.mockRejectedValue(new Error('Cannot access contents of the page'));
+      }],
+      ['an empty scrape result', () => {
+        chrome.scripting.executeScript.mockResolvedValue([]);
+      }],
+      ['a rejecting scan engine', () => {
+        engineWith(async () => { throw new Error('Could not establish connection'); });
+      }],
+      ['an engine error response', () => {
+        engineWith(async () => ({ status: 'error', message: 'boom' }));
+      }],
+      ['an engine error after the tab navigated away', () => {
+        engineWith(async () => {
+          pageUrl = 'https://other.example.com/';
+          return { status: 'error', message: 'boom' };
+        });
+      }],
+      ['a result after the tab was removed', () => {
+        engineWith(async () => {
+          tabRemovedListener(1);
+          return { status: 'success', data: [] };
+        });
+      }],
+      ['a tab closed mid-scan', () => {
+        engineWith(async () => {
+          tabGone = true;
+          return { status: 'error', message: 'boom' };
+        });
+      }],
+    ])('a forced rescan keeps the previous complete result after %s', async (_name, arrange) => {
+      const previous = { status: 'complete', results: [{ id: 'old' }], contentMap: {}, timestamp: 1 };
+      store.set(KEY, previous);
+      arrange();
+
+      await loadBackgroundScript();
+      await messageListener({ type: 'FORCE_PASSIVE_RESCAN', tabId: 1 }, {}, jest.fn());
+      await poll(() => expect(chrome.scripting.executeScript).toHaveBeenCalled());
+      await new Promise(resolve => setTimeout(resolve, 300));
+
+      expect(store.get(KEY)).toEqual(previous);
+    });
+
+    test('a failed forced rescan shows the restored findings count on the icon', async () => {
+      store.set(KEY, { status: 'complete', results: [{ id: 'old' }], contentMap: {}, timestamp: 1 });
+      chrome.scripting.executeScript.mockRejectedValue(new Error('Cannot access contents of the page'));
+
+      await loadBackgroundScript();
+      await messageListener({ type: 'FORCE_PASSIVE_RESCAN', tabId: 1 }, {}, jest.fn());
+      await poll(() => expect(chrome.scripting.executeScript).toHaveBeenCalled());
+      await new Promise(resolve => setTimeout(resolve, 300));
+
+      const badgeCalls = chrome.action.setBadgeText.mock.calls.filter(([arg]) => arg.tabId === 1);
+      expect(badgeCalls.at(-1)[0].text).toBe('1');
+      const iconCalls = chrome.action.setIcon.mock.calls.filter(([arg]) => arg.tabId === 1);
+      expect(iconCalls.at(-1)[0].path).toContain('icon-found-128.png');
+    });
+
+    test.each([
+      ['a successful scan', () => {}],
+      ['a throwing executeScript', () => {
+        chrome.scripting.executeScript.mockRejectedValue(new Error('Cannot access contents of the page'));
+      }],
+      ['a missing host permission', () => {
+        chrome.scripting.executeScript.mockRejectedValue(new Error('Missing host permission for the tab'));
+      }],
+      ['an empty scrape result', () => {
+        chrome.scripting.executeScript.mockResolvedValue([]);
+      }],
+      ['a rejecting scan engine', () => {
+        engineWith(async () => { throw new Error('Could not establish connection'); });
+      }],
+      ['an engine error response', () => {
+        engineWith(async () => ({ status: 'error', message: 'boom' }));
+      }],
+      ['an engine error after the tab navigated away', () => {
+        engineWith(async () => {
+          pageUrl = 'https://other.example.com/';
+          return { status: 'error', message: 'boom' };
+        });
+      }],
+      ['a result after the tab was removed', () => {
+        engineWith(async () => {
+          tabRemovedListener(1);
+          return { status: 'success', data: [] };
+        });
+      }],
+      ['a tab closed mid-scan', () => {
+        engineWith(async () => {
+          tabGone = true;
+          return { status: 'error', message: 'boom' };
+        });
+      }],
+    ])('no scanning marker is left after %s', async (_name, arrange) => {
+      arrange();
+
+      await settleScan();
+
+      expect(store.get(KEY)?.status).not.toBe('scanning');
+    });
+  });
 });

@@ -445,7 +445,7 @@ async function setDisabledIconForTab(tabId) {
     chrome.action.setBadgeBackgroundColor({ tabId, color: '#949494ff' });
     chrome.action.setTitle({ tabId, title: 'Scanning is turned off' });
   } catch (error) {
-    if (!error.message.includes('No tab with id')) {
+    if (!isMissingTabMessage(error.message)) {
       console.warn(`[JS Recon Buddy] Could not set disabled icon for tab ${tabId}:`, error.message);
     }
   }
@@ -455,7 +455,7 @@ async function setDisabledIconForTab(tabId) {
  * Centralized function to set the action icon and the storage state.
  * This ensures the icon and popup UI are always synchronized.
  * @param {number} tabId
- * @param {'scanning' | 'idle'} state
+ * @param {'scanning' | 'idle' | 'unavailable'} state
  */
 async function setIconAndState(tabId, state) {
   if (!(await isValidTab(tabId))) {
@@ -478,15 +478,105 @@ async function setIconAndState(tabId, state) {
         const pageKey = `${PASSIVE_SCAN_RESULT_PREFIX}|${tab.url}`;
         await chrome.storage.local.set({ [pageKey]: { status: 'scanning', timestamp: Date.now() } });
       }
+    } else if (state === 'unavailable') {
+      chrome.action.setIcon({ tabId, path: `${iconsPath}/icon-scanning-128.png` });
+      chrome.action.setTitle({ tabId, title: "This page can't be scanned" });
+      chrome.action.setBadgeText({ tabId, text: '' });
     } else {
       chrome.action.setIcon({ tabId, path: `${iconsPath}/icon-notfound-128.png` });
       chrome.action.setTitle({ tabId, title: '' });
       chrome.action.setBadgeText({ tabId, text: '' });
     }
   } catch (error) {
-    if (error.message.includes('No tab with id')) return;
+    if (isMissingTabMessage(error.message)) return;
     console.warn(`[JS Recon Buddy] Error in setIconAndState for tab ${tabId}:`, error);
   }
+}
+
+/**
+ * @param {string} message
+ * @returns {boolean} True when the error means the tab no longer exists (Chrome or Firefox wording).
+ */
+function isMissingTabMessage(message) {
+  return message.includes('No tab with id') || message.includes('Invalid tab ID');
+}
+
+/**
+ * Returns the current URL of a tab, or null if the tab no longer exists.
+ * @param {number} tabId
+ * @returns {Promise<string|null>}
+ */
+async function currentTabUrl(tabId) {
+  try {
+    const tab = await chrome.tabs.get(tabId);
+    return tab?.url ?? null;
+  } catch (error) {
+    return null;
+  }
+}
+
+/**
+ * Ends a scan that produced no new result. A previous complete result is written
+ * back; otherwise a leftover 'scanning' marker is removed.
+ * @param {string} storageKey
+ * @param {object|null} previousResult The complete result stored before the scan started.
+ */
+async function endScanWithoutResult(storageKey, previousResult) {
+  try {
+    if (previousResult) {
+      await chrome.storage.local.set({ [storageKey]: previousResult });
+      return;
+    }
+    const { [storageKey]: stored } = await chrome.storage.local.get(storageKey);
+    if (stored?.status === 'scanning') {
+      await chrome.storage.local.remove(storageKey);
+    }
+  } catch (error) {
+    console.warn(`[JS Recon Buddy] Could not end scan for ${storageKey}:`, error);
+  }
+}
+
+/**
+ * Stores an 'unavailable' status for a page whose scan could not run.
+ * A stored 'complete' result is never replaced.
+ * @param {string} storageKey
+ */
+async function markScanUnavailable(storageKey) {
+  try {
+    const { [storageKey]: stored } = await chrome.storage.local.get(storageKey);
+    if (stored?.status === 'complete') return;
+    await chrome.storage.local.set({ [storageKey]: { status: 'unavailable', timestamp: Date.now() } });
+  } catch (error) {
+    console.warn(`[JS Recon Buddy] Could not store scan status for ${storageKey}:`, error);
+  }
+}
+
+/**
+ * Discards a scan whose engine failed. If the tab still shows the scanned page, the
+ * previous result is restored or, without one, the UI is reset and the entry removed.
+ * @param {number} tabId
+ * @param {string} storageKey
+ * @param {string} sessionCacheKey
+ * @param {object|null} previousResult The complete result stored before the scan started.
+ */
+async function discardFailedScan(tabId, storageKey, sessionCacheKey, previousResult) {
+  const originalUrl = storageKey.substring(PASSIVE_SCAN_RESULT_PREFIX.length + 1);
+  const currentUrl = await currentTabUrl(tabId);
+  if (currentUrl === null) {
+    await endScanWithoutResult(storageKey, previousResult);
+    return;
+  }
+  const isCurrentPage = currentUrl === originalUrl;
+  if (previousResult) {
+    const findingsCount = previousResult.results?.length ?? 0;
+    if (isCurrentPage) scannedPages.set(sessionCacheKey, { findingsCount });
+    await endScanWithoutResult(storageKey, previousResult);
+    if (isCurrentPage) await updateActionUI(tabId, findingsCount).catch(() => { });
+    return;
+  }
+  scannedPages.delete(sessionCacheKey);
+  await markScanUnavailable(storageKey);
+  if (isCurrentPage) await setIconAndState(tabId, 'unavailable');
 }
 
 
@@ -557,7 +647,7 @@ async function updateActionUI(tabId, findingsCount) {
       await updateTabTitle(tabId, 0);
     }
   } catch (error) {
-    if (error.message.includes('No tab with id')) {
+    if (isMissingTabMessage(error.message)) {
       console.warn("[JS Recon Buddy] The tab that we were working on was prematurely closed")
       return;
     } else {
@@ -629,7 +719,7 @@ async function setInitialLoadingState(tabId, tab = null) {
     await chrome.storage.local.set({ [storageKey]: { status: 'scanning', timestamp: Date.now() } });
 
   } catch (error) {
-    if (error.message.includes('No tab with id')) return;
+    if (isMissingTabMessage(error.message)) return;
     console.warn(`[JS Recon Buddy] Error setting initial loading state for tab ${tabId}:`, error);
   }
 }
@@ -677,7 +767,7 @@ async function triggerPassiveScan(tabId, force = false, tab = null) {
     processScanQueue();
   } catch (error) {
     scansInProgress.delete(tabId);
-    if (error.message.includes('No tab with id')) {
+    if (isMissingTabMessage(error.message)) {
       return;
     }
     console.error(`[JS Recon Buddy] Error triggering scan on tab ${tabId}:`, error);
@@ -696,6 +786,9 @@ async function processScanQueue() {
   activeScans++;
   const { tabId, force } = scanQueue.shift();
   let ownScanPromise = null;
+  let storageKey = null;
+  let sessionCacheKey = null;
+  let previousResult = null;
 
   try {
     if (scansInProgress.has(tabId) && !force) {
@@ -707,8 +800,8 @@ async function processScanQueue() {
       return;
     }
 
-    const storageKey = `${PASSIVE_SCAN_RESULT_PREFIX}|${tab.url}`;
-    const sessionCacheKey = `${tab.id}|${tab.url}`;
+    storageKey = `${PASSIVE_SCAN_RESULT_PREFIX}|${tab.url}`;
+    sessionCacheKey = `${tab.id}|${tab.url}`;
 
     if (scannedPages.has(sessionCacheKey) && !force) {
       const cachedScan = scannedPages.get(sessionCacheKey);
@@ -732,6 +825,8 @@ async function processScanQueue() {
       return;
     }
 
+    previousResult = storedData?.status === 'complete' ? storedData : null;
+
     const scanPromise = (async () => {
       await setIconAndState(tabId, 'scanning');
 
@@ -740,11 +835,10 @@ async function processScanQueue() {
         func: scrapePageContent,
       });
 
-      if (injectionResults && injectionResults[0] && injectionResults[0].result) {
-        await runPassiveScan(injectionResults[0].result, tab.id, storageKey, sessionCacheKey);
-      } else {
-        await setIconAndState(tabId, 'idle');
+      if (!injectionResults?.[0]?.result) {
+        throw new Error('Page content could not be read');
       }
+      await runPassiveScan(injectionResults[0].result, tab.id, storageKey, sessionCacheKey, previousResult);
     })();
 
     ownScanPromise = scanPromise;
@@ -752,10 +846,17 @@ async function processScanQueue() {
 
     await scanPromise;
   } catch (error) {
-    if (error?.message && !error.message.includes('No tab with id') && !error.message.includes('Missing host permission for the tab')) {
-      console.error(`[JS Recon Buddy] Error processing scan for tab ${tabId}:`, error);
+    const message = error?.message || String(error);
+    if (isMissingTabMessage(message)) {
+      if (storageKey) await endScanWithoutResult(storageKey, previousResult);
+    } else {
+      if (message.includes('Missing host permission for the tab')) {
+        console.log('[JS Recon Buddy] Page cannot be scanned:', message);
+      } else {
+        console.warn(`[JS Recon Buddy] Passive scan could not run on tab ${tabId}:`, message);
+      }
+      if (storageKey) await discardFailedScan(tabId, storageKey, sessionCacheKey, previousResult).catch(() => { });
     }
-    setIconAndState(tabId, 'idle').catch(() => { });
   } finally {
     if (ownScanPromise && scansInProgress.get(tabId) === ownScanPromise) {
       scansInProgress.delete(tabId);
@@ -782,9 +883,10 @@ async function processScanQueue() {
  * @param {number} tabId The ID of the tab being scanned.
  * @param {string} storageKey The key for storing results in chrome.storage.local.
  * @param {string} sessionCacheKey The key for the in-memory session cache.
+ * @param {object|null} [previousResult=null] The complete result stored before this scan started.
  * @returns {Promise<void>} A promise that resolves when the scan coordination is complete and the UI is updated.
  */
-async function runPassiveScan(pageData, tabId, storageKey, sessionCacheKey) {
+async function runPassiveScan(pageData, tabId, storageKey, sessionCacheKey, previousResult = null) {
   if (!tabId) {
     return;
   }
@@ -862,6 +964,7 @@ async function runPassiveScan(pageData, tabId, storageKey, sessionCacheKey) {
         console.warn(`[JS Recon Buddy] Scan for closed tab ${tabId} was canceled. Discarding results.`);
         removedTabs.delete(tabId);
         clearStaleLocalCache(`source-viewer-${tabId}`, -1);
+        await endScanWithoutResult(storageKey, previousResult);
         return;
       }
       const findings = response.data;
@@ -913,16 +1016,7 @@ async function runPassiveScan(pageData, tabId, storageKey, sessionCacheKey) {
       } catch (e) { }
     } else {
       console.warn(`[JS Recon Buddy] Offscreen scan failed for tab ${tabId}:`, response ? response.message : "No response received");
-
-      try {
-        const originalUrl = storageKey.substring(PASSIVE_SCAN_RESULT_PREFIX.length + 1);
-        const currentTab = await chrome.tabs.get(tabId);
-        if (currentTab && currentTab.url === originalUrl) {
-          await updateActionUI(tabId, 0).catch(() => { });
-          scannedPages.delete(sessionCacheKey);
-          await chrome.storage.local.remove(storageKey);
-        }
-      } catch (e) { }
+      await discardFailedScan(tabId, storageKey, sessionCacheKey, previousResult).catch(() => { });
     }
     resetOffscreenTimeout();
   } else {
@@ -939,15 +1033,7 @@ async function runPassiveScan(pageData, tabId, storageKey, sessionCacheKey) {
       scanFinished = true;
       clearTimeout(scanTimeoutId);
       console.warn(`[JS Recon Buddy] Worker scan failed for tab ${tabId}:`, message);
-      try {
-        const originalUrl = storageKey.substring(PASSIVE_SCAN_RESULT_PREFIX.length + 1);
-        const currentTab = await chrome.tabs.get(tabId);
-        if (currentTab && currentTab.url === originalUrl) {
-          await updateActionUI(tabId, 0).catch(() => { });
-          scannedPages.delete(sessionCacheKey);
-          await chrome.storage.local.remove(storageKey);
-        }
-      } catch (e) { }
+      await discardFailedScan(tabId, storageKey, sessionCacheKey, previousResult).catch(() => { });
       scanWorker.terminate();
     };
 
@@ -968,6 +1054,7 @@ async function runPassiveScan(pageData, tabId, storageKey, sessionCacheKey) {
           console.log(`[JS Recon Buddy] Scan for closed tab ${tabId} was canceled. Discarding results.`);
           removedTabs.delete(tabId);
           clearStaleLocalCache(`source-viewer-${tabId}`, -1);
+          await endScanWithoutResult(storageKey, previousResult);
           return;
         }
         const findings = response.data;

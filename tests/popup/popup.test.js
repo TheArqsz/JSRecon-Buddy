@@ -133,6 +133,19 @@ describe('Popup UI and Logic', () => {
       expect(findingsCountSpan.innerText).toBe('');
     });
 
+    test('should say the page cannot be scanned when status is unavailable', () => {
+      const findingsList = document.getElementById('findings-list');
+      const findingsCountSpan = document.getElementById('findings-count');
+      findingsCountSpan.innerText = '(5)';
+
+      renderContent({ status: 'unavailable', timestamp: Date.now() }, findingsList, true, true);
+
+      expect(findingsList.textContent).toContain("This page can't be scanned.");
+      expect(findingsList.textContent).not.toContain('Secret scanning in progress...');
+      expect(findingsList.textContent).not.toContain('No secrets found.');
+      expect(findingsCountSpan.innerText).toBe('');
+    });
+
     test('should treat a stale scanning marker as an interrupted scan with no result', () => {
       const findingsList = document.getElementById('findings-list');
       const storedData = { status: 'scanning', timestamp: Date.now() - 3 * 60 * 1000 };

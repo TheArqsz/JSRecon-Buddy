@@ -335,3 +335,224 @@ describe('Firefox Worker Code Path', () => {
     delete global.browser;
   }, 10000);
 });
+
+describe('Firefox scan outcome storage', () => {
+  const PAGE = 'https://example.com/';
+  const KEY = `jsrb_passive_scan|${PAGE}`;
+  const PAGE2 = 'https://example.com/next';
+  const KEY2 = `jsrb_passive_scan|${PAGE2}`;
+  let store;
+  let pageUrl;
+  let tabGone;
+  let removeTab;
+  let worker;
+  let webNavigationListener;
+  let messageListener;
+  let consoleSpy;
+
+  const loadBackground = async () => {
+    jest.unstable_mockModule('../src/utils/coreUtils.js', () => ({
+      isScannable: jest.fn().mockResolvedValue(true),
+      isScanningGloballyEnabled: jest.fn().mockResolvedValue(true),
+      isPassiveScanningEnabled: jest.fn().mockResolvedValue(true),
+      createLRUCache: jest.fn(() => new Map()),
+    }));
+    jest.unstable_mockModule('../src/utils/rules.js', () => ({ secretRules: [] }));
+    await import('../src/background.js');
+  };
+
+  const startScan = async () => {
+    await loadBackground();
+    await webNavigationListener({ tabId: 1, frameId: 0, url: PAGE });
+    await new Promise(resolve => setTimeout(resolve, 300));
+  };
+
+  const forceScan = async () => {
+    await loadBackground();
+    await messageListener({ type: 'FORCE_PASSIVE_RESCAN', tabId: 1 }, {}, jest.fn());
+    await new Promise(resolve => setTimeout(resolve, 300));
+  };
+
+  beforeEach(() => {
+    jest.clearAllMocks();
+    jest.resetModules();
+    store = new Map();
+    pageUrl = PAGE;
+    tabGone = false;
+    removeTab = undefined;
+    webNavigationListener = undefined;
+    consoleSpy = {
+      log: jest.spyOn(console, 'log').mockImplementation(() => {}),
+      warn: jest.spyOn(console, 'warn').mockImplementation(() => {}),
+    };
+
+    worker = { postMessage: jest.fn(), terminate: jest.fn() };
+    global.Worker = jest.fn(() => worker);
+    global.browser = {
+      runtime: {
+        getBrowserInfo: jest.fn().mockResolvedValue({ name: 'Firefox' }),
+        getURL: jest.fn(path => `moz-extension://fake-id/${path}`)
+      }
+    };
+    global.chrome = {
+      runtime: {
+        sendMessage: jest.fn(),
+        getContexts: jest.fn().mockResolvedValue([]),
+        getURL: jest.fn(path => `chrome-extension://test-id/${path}`),
+        onMessage: { addListener: jest.fn(fn => { messageListener = fn; }), hasListeners: jest.fn().mockReturnValue(true) },
+        onStartup: { addListener: jest.fn() },
+        onInstalled: { addListener: jest.fn() }
+      },
+      tabs: {
+        get: jest.fn(async id => {
+          if (tabGone) throw new Error(`No tab with id: ${id}.`);
+          return { id, url: pageUrl };
+        }),
+        query: jest.fn().mockResolvedValue([]),
+        create: jest.fn(),
+        onUpdated: { addListener: jest.fn() },
+        onActivated: { addListener: jest.fn() },
+        onRemoved: { addListener: jest.fn(fn => { removeTab = fn; }) }
+      },
+      storage: {
+        local: {
+          get: jest.fn(async key => (typeof key === 'string' ? { [key]: store.get(key) } : {})),
+          set: jest.fn(async items => { Object.entries(items).forEach(([k, v]) => store.set(k, v)); }),
+          remove: jest.fn(async key => { store.delete(key); })
+        },
+        sync: { get: jest.fn().mockResolvedValue({}), set: jest.fn() },
+        session: { get: jest.fn().mockResolvedValue({}) }
+      },
+      action: { setIcon: jest.fn(), setBadgeText: jest.fn(), setBadgeBackgroundColor: jest.fn(), setTitle: jest.fn() },
+      scripting: {
+        executeScript: jest.fn().mockResolvedValue([{
+          result: { html: '<html></html>', inlineScripts: [], externalScripts: [] }
+        }]),
+        insertCSS: jest.fn()
+      },
+      webNavigation: {
+        onCompleted: { addListener: jest.fn(fn => { webNavigationListener = fn; }) },
+        onHistoryStateUpdated: { addListener: jest.fn() }
+      },
+      offscreen: {
+        createDocument: jest.fn().mockResolvedValue(),
+        closeDocument: jest.fn().mockResolvedValue(),
+        hasDocument: jest.fn().mockResolvedValue(false)
+      }
+    };
+  });
+
+  afterEach(() => {
+    consoleSpy.log.mockRestore();
+    consoleSpy.warn.mockRestore();
+    delete global.browser;
+  });
+
+  test('a failed executeScript leaves an unavailable marker instead of scanning', async () => {
+    global.chrome.scripting.executeScript.mockRejectedValue(new Error('Cannot access contents of the page'));
+
+    await startScan();
+
+    expect(store.get(KEY)).toEqual({ status: 'unavailable', timestamp: expect.any(Number) });
+    expect(consoleSpy.warn).toHaveBeenCalledWith(
+      expect.stringContaining('[JS Recon Buddy]'),
+      'Cannot access contents of the page'
+    );
+  });
+
+  test('a missing host permission is logged with console.log and leaves an unavailable marker', async () => {
+    global.chrome.scripting.executeScript.mockRejectedValue(new Error('Missing host permission for the tab'));
+
+    await startScan();
+
+    expect(store.get(KEY)).toEqual({ status: 'unavailable', timestamp: expect.any(Number) });
+    expect(consoleSpy.log).toHaveBeenCalledWith(
+      expect.stringContaining('[JS Recon Buddy]'),
+      'Missing host permission for the tab'
+    );
+  });
+
+  test('a worker crash stores unavailable and shows the yellow icon with no badge', async () => {
+    await startScan();
+    await worker.onerror(new Error('crash'));
+    await new Promise(resolve => setTimeout(resolve, 100));
+
+    expect(store.get(KEY)).toEqual({ status: 'unavailable', timestamp: expect.any(Number) });
+    const lastIcon = global.chrome.action.setIcon.mock.calls.at(-1)[0];
+    const lastTitle = global.chrome.action.setTitle.mock.calls.at(-1)[0];
+    const lastBadge = global.chrome.action.setBadgeText.mock.calls.at(-1)[0];
+    expect(lastIcon.path).toContain('icon-scanning-128.png');
+    expect(lastTitle.title).toBe("This page can't be scanned");
+    expect(lastBadge.text).toBe('');
+  });
+
+  test('a closed tab reported as Invalid tab ID stores nothing and logs nothing as a warning', async () => {
+    global.chrome.scripting.executeScript.mockImplementation(async () => {
+      tabGone = true;
+      throw new Error('Invalid tab ID: 1.');
+    });
+
+    await startScan();
+
+    expect(store.has(KEY)).toBe(false);
+    expect(consoleSpy.warn).not.toHaveBeenCalledWith(expect.anything(), 'Invalid tab ID: 1.');
+  });
+
+  test('a forced rescan keeps the previous complete result when executeScript throws', async () => {
+    const previous = { status: 'complete', results: [{ id: 'old' }], contentMap: {}, timestamp: 1 };
+    store.set(KEY, previous);
+    global.chrome.scripting.executeScript.mockRejectedValue(new Error('Cannot access contents of the page'));
+
+    await forceScan();
+
+    expect(store.get(KEY)).toEqual(previous);
+  });
+
+  test('a forced rescan keeps the previous complete result when the worker reports an error', async () => {
+    const previous = { status: 'complete', results: [{ id: 'old' }], contentMap: {}, timestamp: 1 };
+    store.set(KEY, previous);
+
+    await forceScan();
+    await worker.onmessage({ data: { status: 'error', message: 'boom' } });
+    await new Promise(resolve => setTimeout(resolve, 100));
+
+    expect(store.get(KEY)).toEqual(previous);
+  });
+
+  test.each([
+    ['a successful worker result', () => {}, () => worker.onmessage({ data: { status: 'success', data: [] } })],
+    ['a worker error response', () => {}, () => worker.onmessage({ data: { status: 'error', message: 'boom' } })],
+    ['a worker crash', () => {}, () => worker.onerror(new Error('crash'))],
+    ['a worker error after the tab navigated away', () => {}, async () => {
+      pageUrl = 'https://other.example.com/';
+      await worker.onmessage({ data: { status: 'error', message: 'boom' } });
+    }],
+    ['a worker crash after the tab navigated away', () => {}, async () => {
+      pageUrl = 'https://other.example.com/';
+      await worker.onerror(new Error('crash'));
+    }],
+    ['a worker result after the tab was removed', () => {}, async () => {
+      removeTab(1);
+      await worker.onmessage({ data: { status: 'success', data: [] } });
+    }],
+    ['an empty scrape result', () => {
+      global.chrome.scripting.executeScript.mockResolvedValue([]);
+    }, null],
+    ['a throwing executeScript', () => {
+      global.chrome.scripting.executeScript.mockRejectedValue(new Error('Cannot access contents of the page'));
+    }, null],
+    ['a worker that cannot start', () => {
+      global.Worker = jest.fn(() => { throw new Error('Worker failed'); });
+    }, null],
+  ])('no scanning marker is left after %s', async (_name, arrange, emit) => {
+    arrange();
+
+    await startScan();
+    if (emit) {
+      await emit();
+      await new Promise(resolve => setTimeout(resolve, 100));
+    }
+
+    expect(store.get(KEY)?.status).not.toBe('scanning');
+  });
+});

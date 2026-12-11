@@ -332,6 +332,12 @@ export function renderContent(storedData, findingsList, isScannable = true, isPa
     return;
   }
 
+  if (storedData.status === 'unavailable') {
+    if (findingsCountSpan) findingsCountSpan.innerText = '';
+    findingsList.innerHTML = '<div class="no-findings"><span>This page can\'t be scanned.</span></div>';
+    return;
+  }
+
   const findingsToRender = storedData.results;
 
   const contentMap = storedData.contentMap || {};

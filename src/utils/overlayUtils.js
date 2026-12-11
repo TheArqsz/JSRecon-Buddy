@@ -1,5 +1,5 @@
 import { MAX_CONTENT_SIZE_BYTES } from './constants.js';
-import { escapeHTML, matchAllWithTimeout } from './coreUtils.js';
+import { escapeHTML, matchAllWithTimeout, decodeWithOriginalMap } from './coreUtils.js';
 import { createElement, createText } from './domUtils.js';
 
 const HTTP_METHOD_BADGE_BACKGROUNDS = {
@@ -58,22 +58,7 @@ export async function copyTextToClipboard(textToCopy) {
  * @returns {string} The decoded, plain text string.
  */
 export function decodeText(str) {
-  const standardizedStr = str.replace(
-    /\\?u00([0-9a-f]{2})/gi,
-    (match, hex) => `%${hex}`,
-  );
-
-  const decodedStr = standardizedStr.replace(/%[0-9a-f]{2}/gi, (match) => {
-    try {
-      return decodeURIComponent(match);
-    } catch (err) {
-      return match;
-    }
-  });
-
-  const tempEl = document.createElement("textarea");
-  tempEl.innerHTML = decodedStr;
-  return tempEl.value;
+  return decodeWithOriginalMap(str).text;
 }
 
 /**
@@ -320,14 +305,16 @@ export async function processScriptsAsync(scripts, patterns, dependencies, onPro
 
   /**
    * Processes a single regex match, validates it, extracts context, and adds it to the results.
-   * @param {RegExpMatchArray} match - The match object from `matchAll`.
+   * @param {RegExpMatchArray} match - The match object from `matchAll`, run on the decoded text.
    * @param {object} rule - The rule object that produced the match.
-   * @param {string} name - The category name of the finding.
-   * @param {string} code - The full source code being scanned.
+   * @param {string} category - The category name of the finding.
+   * @param {{toOriginalSpan: Function}} decoded - The decoded text's span mapper.
+   * @param {string} original - The original source code, used for positions.
    * @param {string} source - The source identifier (e.g., URL or "Inline Script").
    */
-  const processMatch = (match, rule, category, code, source) => {
-    const finding = match[rule.group || 0]?.trim();
+  const processMatch = (match, rule, category, decoded, original, source) => {
+    const rawGroup = match[rule.group || 0];
+    const finding = rawGroup?.trim();
     if (!finding) return false;
 
     let httpMethod = null;
@@ -358,12 +345,15 @@ export async function processScriptsAsync(scripts, patterns, dependencies, onPro
       results[category].set(displayKey, []);
     }
 
-    const { line, column } = getLineAndColumn(code, match.index);
+    const findingStart = match.index + match[0].indexOf(rawGroup) + (rawGroup.length - rawGroup.trimStart().length);
+    const findingSpan = decoded.toOriginalSpan(findingStart, finding.length);
+    const indexSpan = decoded.toOriginalSpan(match.index, match[0].length);
+    const { line, column } = getLineAndColumn(original, indexSpan.start);
     const occurrence = {
       source,
       ruleId: rule.ruleId,
-      index: match.index,
-      secretLength: finding.length,
+      index: indexSpan.start,
+      secretLength: findingSpan.length,
       line,
       column,
       ...(httpMethod && { httpMethod }),
@@ -392,7 +382,8 @@ export async function processScriptsAsync(scripts, patterns, dependencies, onPro
       continue;
     }
 
-    const decodedCode = decodeText(script.code);
+    const originalCode = script.code;
+    const decoded = decodeWithOriginalMap(originalCode);
 
     let hasFindings = false;
 
@@ -402,8 +393,8 @@ export async function processScriptsAsync(scripts, patterns, dependencies, onPro
         if (!rule.regex) continue;
 
         try {
-          for (const match of matchAllWithTimeout(rule.regex, decodedCode)) {
-            const added = processMatch(match, rule, category, decodedCode, script.source);
+          for (const match of matchAllWithTimeout(rule.regex, decoded.text)) {
+            const added = processMatch(match, rule, category, decoded, originalCode, script.source);
             if (added) hasFindings = true;
           }
         } catch (e) {
@@ -415,7 +406,7 @@ export async function processScriptsAsync(scripts, patterns, dependencies, onPro
     const isInline = script.source.startsWith('Inline Script') || script.source === "Main HTML Document";
 
     if (hasFindings || isInline) {
-      contentMap[script.source] = decodedCode;
+      contentMap[script.source] = originalCode;
     } else {
       contentMap[script.source] = null;
     }

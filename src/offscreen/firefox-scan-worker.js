@@ -1,4 +1,4 @@
-import { shannonEntropy, getLineAndColumn, matchAllWithTimeout } from '../utils/coreUtils.js';
+import { shannonEntropy, getLineAndColumn, matchAllWithTimeout, decodeWithOriginalMap } from '../utils/coreUtils.js';
 
 /**
  * @typedef {object} ContentSource
@@ -25,6 +25,8 @@ import { shannonEntropy, getLineAndColumn, matchAllWithTimeout } from '../utils/
  * @property {boolean} isSourceTooLarge - Flag indicating if the source content was too large.
  * @property {number} line - The 1-based line number where the secret was found.
  * @property {number} column - The 1-based column number where the secret begins.
+ * @property {number} [start] - Original-text index of the secret, present only when it differs from `secret`.
+ * @property {number} [length] - Original-text length of the secret, present only when it differs from `secret`.
  */
 
 /**
@@ -38,16 +40,17 @@ function performScan(allContentSources, secretRules) {
 
   for (const { source, content, isTooLarge } of allContentSources) {
     if (!content || isTooLarge) continue;
+    const decoded = decodeWithOriginalMap(content);
     for (const rule of secretRules) {
-      const matches = matchAllWithTimeout(rule.regex, content);
+      const matches = matchAllWithTimeout(rule.regex, decoded.text);
       for (const match of matches) {
         const secret = match[rule.group || 0];
 
         if (rule.entropy && shannonEntropy(secret) < rule.entropy) {
           continue;
         }
-        const { line, column } = getLineAndColumn(content, match.index);
-        allFindings.push({
+        const { line, column } = getLineAndColumn(content, decoded.toOriginalSpan(match.index, match[0].length).start);
+        const finding = {
           id: rule.id,
           description: rule.description,
           secret: secret,
@@ -55,7 +58,15 @@ function performScan(allContentSources, secretRules) {
           isSourceTooLarge: isTooLarge,
           line: line,
           column: column
-        });
+        };
+        if (secret) {
+          const secretSpan = decoded.toOriginalSpan(match.index + match[0].indexOf(secret), secret.length);
+          if (content.slice(secretSpan.start, secretSpan.start + secretSpan.length) !== secret) {
+            finding.start = secretSpan.start;
+            finding.length = secretSpan.length;
+          }
+        }
+        allFindings.push(finding);
       }
     }
   }

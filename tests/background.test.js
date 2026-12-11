@@ -1,4 +1,4 @@
-import { jest, describe, beforeEach, test, expect } from '@jest/globals';
+import { jest, describe, beforeEach, afterEach, test, expect } from '@jest/globals';
 
 let messageListener;
 let tabUpdateListener;
@@ -893,6 +893,85 @@ describe('Background Script Logic', () => {
 
       expect(result.inlineScripts).toEqual([]);
       expect(result.externalScripts).toEqual([]);
+    });
+  });
+
+  describe('Passive Scan Queue Bookkeeping', () => {
+    const pending = () => new Promise(() => {});
+    const deferred = () => {
+      let resolve;
+      const promise = new Promise(r => { resolve = r; });
+      return { promise, resolve };
+    };
+
+    beforeEach(() => {
+      jest.useRealTimers();
+      chrome.tabs.get.mockImplementation(async id => ({ id, url: `https://site${id}.example.com/` }));
+      chrome.action.setIcon.mockReset();
+      chrome.action.setTitle.mockReset();
+      chrome.action.setBadgeText.mockReset();
+      chrome.action.setBadgeBackgroundColor.mockReset();
+    });
+
+    afterEach(() => {
+      chrome.tabs.get.mockResolvedValue({ id: 1, url: 'https://example.com' });
+      chrome.scripting.executeScript.mockReset().mockResolvedValue();
+      chrome.storage.local.get.mockReset().mockResolvedValue({});
+    });
+
+    test('an early-returned queue item must not free a concurrency slot twice', async () => {
+      chrome.scripting.executeScript.mockImplementation(pending);
+      await loadBackgroundScript();
+
+      await webNavigationCompleteListener({ tabId: 1, frameId: 0, url: 'https://site1.example.com/' });
+      await poll(() => expect(chrome.scripting.executeScript).toHaveBeenCalledTimes(1));
+
+      await webNavigationCompleteListener({ tabId: 1, frameId: 0, url: 'https://site1.example.com/' });
+      await new Promise(resolve => setTimeout(resolve, 300));
+
+      for (let tabId = 2; tabId <= 8; tabId++) {
+        await webNavigationCompleteListener({ tabId, frameId: 0, url: `https://site${tabId}.example.com/` });
+      }
+      await new Promise(resolve => setTimeout(resolve, 500));
+
+      expect(chrome.scripting.executeScript).toHaveBeenCalledTimes(7);
+    });
+
+    test('a skipped run must not remove the in-progress entry of the run that replaced it', async () => {
+      const first = deferred();
+      chrome.scripting.executeScript
+        .mockImplementationOnce(() => first.promise)
+        .mockImplementation(pending);
+      await loadBackgroundScript();
+
+      await webNavigationCompleteListener({ tabId: 1, frameId: 0, url: 'https://site1.example.com/' });
+      await poll(() => expect(chrome.scripting.executeScript).toHaveBeenCalledTimes(1));
+
+      await messageListener({ type: 'FORCE_PASSIVE_RESCAN', tabId: 1 }, {}, jest.fn());
+      await poll(() => expect(chrome.scripting.executeScript).toHaveBeenCalledTimes(2));
+
+      first.resolve([{ result: undefined }]);
+      await new Promise(resolve => setTimeout(resolve, 100));
+
+      await webNavigationCompleteListener({ tabId: 1, frameId: 0, url: 'https://site1.example.com/' });
+      await new Promise(resolve => setTimeout(resolve, 500));
+
+      expect(chrome.scripting.executeScript).toHaveBeenCalledTimes(2);
+    });
+
+    test('loading state marker should carry a timestamp', async () => {
+      await loadBackgroundScript();
+
+      await tabUpdateListener(1, { status: 'loading' }, { id: 1, url: 'https://site1.example.com/' });
+      await new Promise(resolve => setTimeout(resolve, 100));
+
+      const markerWrite = chrome.storage.local.set.mock.calls
+        .map(call => call[0])
+        .find(data => data['jsrb_passive_scan|https://site1.example.com/']);
+      const marker = markerWrite['jsrb_passive_scan|https://site1.example.com/'];
+
+      expect(marker.status).toBe('scanning');
+      expect(typeof marker.timestamp).toBe('number');
     });
   });
 });

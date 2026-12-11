@@ -3,6 +3,7 @@
  * @type {string}
  */
 export const PASSIVE_SCAN_RESULT_PREFIX = 'jsrb_passive_scan';
+export const SCANNING_MARKER_STALE_MS = 2 * 60 * 1000;
 
 export const MAX_CONTENT_SIZE_BYTES = 5 * 1024 * 1024;
 

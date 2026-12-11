@@ -111,4 +111,20 @@ describe('getPatterns', () => {
     );
     expect(npmPatterns[1].group).toBe(1);
   });
+
+  test('should report property assignment but not comparisons in "Potential DOM XSS Sinks"', async () => {
+    jest.unstable_mockModule('../../src/utils/rules.js', () => ({ secretRules: [] }));
+    const { getPatterns } = await import('../../src/utils/patterns.js');
+
+    const [assignmentRule] = getPatterns([])['Potential DOM XSS Sinks'];
+    const groups = (input) => [...input.matchAll(assignmentRule.regex)].map((m) => m[1]);
+
+    expect(groups('el.innerHTML = x')).toEqual(['innerHTML']);
+    expect(groups('a.href=b')).toEqual(['href']);
+    expect(groups('el.innerHTML+=x')).toEqual(['innerHTML']);
+    expect(groups('a.src==b')).toEqual([]);
+    expect(groups('a.src === b')).toEqual([]);
+    expect(groups('a.href!=b')).toEqual([]);
+    expect(groups('a.src<=b')).toEqual([]);
+  });
 });

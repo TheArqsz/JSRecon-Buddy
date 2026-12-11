@@ -1,3 +1,14 @@
+## [1.20.10](https://github.com/TheArqsz/JSRecon-Buddy/compare/v1.20.9...v1.20.10) (2026-12-11)
+
+
+### Bug Fixes
+
+* **background:** keep scan slot accounting and scanning status correct ([bb30c68](https://github.com/TheArqsz/JSRecon-Buddy/commit/bb30c68dc68a80ef60e93c9a220d26c47b7ec4f5))
+* **overlay:** decode escapes on a copy and report original positions ([b300135](https://github.com/TheArqsz/JSRecon-Buddy/commit/b30013573ac89b08fe9fa54c99e73e530b267d92))
+* **patterns:** report += and ignore comparisons in XSS sinks ([6c63fff](https://github.com/TheArqsz/JSRecon-Buddy/commit/6c63fff6cd9dcd22b3afc61e054fd63b3912a8c4))
+* **scan:** find escaped secrets in the passive scan ([6da1922](https://github.com/TheArqsz/JSRecon-Buddy/commit/6da19224b2b2835d9c1af17e8201bcd8081c7ebe))
+* **source-viewer:** highlight secrets containing quotes or backslashes ([a141b4f](https://github.com/TheArqsz/JSRecon-Buddy/commit/a141b4f066a0a4df5df74ed0fd0fd4af5bcdd63f))
+
 ## [1.20.9](https://github.com/TheArqsz/JSRecon-Buddy/compare/v1.20.8...v1.20.9) (2026-12-10)
 
 

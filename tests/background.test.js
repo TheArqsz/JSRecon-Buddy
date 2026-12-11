@@ -1,9 +1,12 @@
 import { jest, describe, beforeEach, afterEach, test, expect } from '@jest/globals';
+import { PASSIVE_LOAD_GRACE_MS } from '../src/utils/constants.js';
 
 let messageListener;
 let tabUpdateListener;
 let tabActivatedListener;
 let webNavigationCompleteListener;
+let webNavigationDOMContentLoadedListener;
+let webNavigationCommittedListener;
 let tabRemovedListener;
 
 const PASSIVE_SCAN_RESULT_PREFIX = 'jsrb_passive_scan';
@@ -73,6 +76,16 @@ global.chrome = {
         webNavigationCompleteListener = listener;
       }),
     },
+    onDOMContentLoaded: {
+      addListener: jest.fn(listener => {
+        webNavigationDOMContentLoadedListener = listener;
+      }),
+    },
+    onCommitted: {
+      addListener: jest.fn(listener => {
+        webNavigationCommittedListener = listener;
+      }),
+    },
     onHistoryStateUpdated: { addListener: jest.fn() },
   },
   storage: {
@@ -120,6 +133,7 @@ describe('Background Script Logic', () => {
     tabUpdateListener = undefined;
     tabActivatedListener = undefined;
     webNavigationCompleteListener = undefined;
+    webNavigationDOMContentLoadedListener = undefined;
     jest.resetModules();
   });
 
@@ -1686,6 +1700,231 @@ describe('Background Script Logic', () => {
       await settleScan();
 
       expect(store.get(KEY)?.status).not.toBe('scanning');
+    });
+  });
+
+  describe('Badge restore on navigation', () => {
+    const PAGE = 'https://example.com/';
+    const KEY = `${PASSIVE_SCAN_RESULT_PREFIX}|${PAGE}`;
+    const flush = async () => {
+      for (let i = 0; i < 5; i++) await new Promise(resolve => setTimeout(resolve, 0));
+    };
+    const storeComplete = (findings) => chrome.storage.local.get.mockImplementation(async (key) => (
+      key === KEY ? { [KEY]: { status: 'complete', results: findings } } : {}
+    ));
+
+    beforeEach(() => {
+      chrome.tabs.get.mockResolvedValue({ id: 1, url: PAGE });
+    });
+
+    afterEach(() => {
+      chrome.storage.local.get.mockReset().mockResolvedValue({});
+    });
+
+    test('restores a cached count on loading without waiting 400 ms', async () => {
+      await loadBackgroundScript();
+      storeComplete([{}, {}]);
+
+      tabUpdateListener(1, { status: 'loading' }, { id: 1, url: PAGE });
+      await flush();
+
+      expect(chrome.action.setBadgeText).toHaveBeenCalledWith({ tabId: 1, text: '2' });
+    });
+
+    test('restores a cached count when the main frame commits', async () => {
+      await loadBackgroundScript();
+      storeComplete([{}, {}, {}]);
+
+      await webNavigationCommittedListener({ tabId: 1, frameId: 0, url: PAGE });
+      await flush();
+
+      expect(chrome.action.setBadgeText).toHaveBeenCalledWith({ tabId: 1, text: '3' });
+    });
+
+    test('ignores commits of subframes', async () => {
+      await loadBackgroundScript();
+      storeComplete([{}]);
+
+      await webNavigationCommittedListener({ tabId: 1, frameId: 5, url: PAGE });
+      await flush();
+
+      expect(chrome.action.setBadgeText).not.toHaveBeenCalled();
+    });
+
+    test('shows the disabled badge on commit when passive scanning is off', async () => {
+      await loadBackgroundScript({ coreUtils: { isPassiveScanningEnabled: jest.fn().mockResolvedValue(false) } });
+
+      await webNavigationCommittedListener({ tabId: 1, frameId: 0, url: PAGE });
+      await flush();
+
+      expect(chrome.action.setBadgeText).toHaveBeenCalledWith({ tabId: 1, text: 'OFF' });
+    });
+
+    test('uses the browser-relative icon path for a page that is not cached', async () => {
+      await loadBackgroundScript();
+      chrome.storage.local.get.mockResolvedValue({});
+
+      tabUpdateListener(1, { status: 'loading' }, { id: 1, url: PAGE });
+      await flush();
+
+      expect(chrome.action.setIcon).toHaveBeenCalledWith({ tabId: 1, path: 'icons/icon-scanning-128.png' });
+    });
+  });
+
+  describe('Load fallback for a page that never finishes loading', () => {
+    const PAGE = 'https://example.com/';
+    const scrapes = (tabId = 1) => chrome.scripting.executeScript.mock.calls
+      .filter(([options]) => options.func.name === 'scrapePageContent' && options.target.tabId === tabId);
+    const domContentLoaded = (details = {}) => webNavigationDOMContentLoadedListener({ tabId: 1, frameId: 0, url: PAGE, ...details });
+
+    beforeEach(() => {
+      jest.useFakeTimers();
+      chrome.tabs.get.mockResolvedValue({ id: 1, url: PAGE });
+      chrome.scripting.executeScript.mockResolvedValue([{
+        result: { href: PAGE, html: '', inlineScripts: [], externalScripts: [] }
+      }]);
+      chrome.runtime.sendMessage.mockResolvedValue({ status: 'success', data: [] });
+    });
+
+    afterEach(() => {
+      jest.useRealTimers();
+      delete chrome.webNavigation.getAllFrames;
+      chrome.scripting.executeScript.mockReset();
+      chrome.runtime.sendMessage.mockReset();
+    });
+
+    test('a load that never completes starts exactly one scan after the grace period', async () => {
+      await loadBackgroundScript();
+
+      await domContentLoaded();
+      await jest.advanceTimersByTimeAsync(PASSIVE_LOAD_GRACE_MS - 1);
+      expect(scrapes()).toHaveLength(0);
+
+      await jest.advanceTimersByTimeAsync(1);
+      expect(scrapes()).toHaveLength(1);
+
+      await jest.advanceTimersByTimeAsync(60 * 1000);
+      expect(scrapes()).toHaveLength(1);
+    });
+
+    test('a page that completes within the grace period is scanned once', async () => {
+      await loadBackgroundScript();
+
+      await domContentLoaded();
+      await webNavigationCompleteListener({ tabId: 1, frameId: 0, url: PAGE });
+      await jest.advanceTimersByTimeAsync(PASSIVE_LOAD_GRACE_MS * 2);
+
+      expect(scrapes()).toHaveLength(1);
+    });
+
+    test('a scan still running when the grace period ends is not repeated', async () => {
+      await loadBackgroundScript();
+      chrome.runtime.sendMessage.mockImplementation(() => new Promise(resolve => {
+        setTimeout(() => resolve({ status: 'success', data: [] }), PASSIVE_LOAD_GRACE_MS * 2);
+      }));
+
+      await domContentLoaded();
+      await jest.advanceTimersByTimeAsync(PASSIVE_LOAD_GRACE_MS * 10);
+
+      expect(scrapes()).toHaveLength(1);
+    });
+
+    test('a failed page read is not retried by the fallback', async () => {
+      await loadBackgroundScript();
+      chrome.scripting.executeScript.mockRejectedValue(new Error('Cannot access contents of the page'));
+
+      await domContentLoaded();
+      await jest.advanceTimersByTimeAsync(PASSIVE_LOAD_GRACE_MS * 10);
+
+      expect(scrapes()).toHaveLength(1);
+    });
+
+    test('each DOMContentLoaded restarts the grace timer for the tab', async () => {
+      await loadBackgroundScript();
+
+      await domContentLoaded();
+      await jest.advanceTimersByTimeAsync(PASSIVE_LOAD_GRACE_MS - 1000);
+      await domContentLoaded();
+      await jest.advanceTimersByTimeAsync(PASSIVE_LOAD_GRACE_MS - 1);
+      expect(scrapes()).toHaveLength(0);
+
+      await jest.advanceTimersByTimeAsync(1);
+      expect(scrapes()).toHaveLength(1);
+    });
+
+    test('a sub-frame DOMContentLoaded does not start a fallback scan', async () => {
+      await loadBackgroundScript();
+
+      await domContentLoaded({ frameId: 2 });
+      await jest.advanceTimersByTimeAsync(PASSIVE_LOAD_GRACE_MS * 2);
+
+      expect(scrapes()).toHaveLength(0);
+    });
+
+    test('a DOMContentLoaded is ignored when passive scanning is disabled', async () => {
+      await loadBackgroundScript({
+        coreUtils: { isPassiveScanningEnabled: jest.fn().mockResolvedValue(false) },
+      });
+
+      await domContentLoaded();
+      await jest.advanceTimersByTimeAsync(PASSIVE_LOAD_GRACE_MS * 2);
+
+      expect(scrapes()).toHaveLength(0);
+    });
+
+    test('a tab that navigated away before the grace period is not scanned under the new url', async () => {
+      await loadBackgroundScript();
+      chrome.tabs.get.mockResolvedValue({ id: 1, url: 'https://example.com/next' });
+
+      await domContentLoaded();
+      await jest.advanceTimersByTimeAsync(PASSIVE_LOAD_GRACE_MS);
+
+      expect(scrapes()).toHaveLength(0);
+    });
+
+    test('a tab closed before the grace period is ignored without an error', async () => {
+      await loadBackgroundScript();
+      const consoleError = jest.spyOn(console, 'error').mockImplementation(() => {});
+      chrome.tabs.get.mockRejectedValue(new Error('No tab with id: 1.'));
+
+      await domContentLoaded();
+      await jest.advanceTimersByTimeAsync(PASSIVE_LOAD_GRACE_MS);
+
+      expect(scrapes()).toHaveLength(0);
+      expect(consoleError).not.toHaveBeenCalled();
+      consoleError.mockRestore();
+    });
+
+    test('the passive scan reads only the top page in one immediate injection', async () => {
+      await loadBackgroundScript();
+      chrome.webNavigation.getAllFrames = jest.fn().mockResolvedValue([
+        { frameId: 0, parentFrameId: -1, url: PAGE },
+        { frameId: 3, parentFrameId: 0, url: PAGE },
+      ]);
+
+      await domContentLoaded();
+      await jest.advanceTimersByTimeAsync(PASSIVE_LOAD_GRACE_MS);
+
+      expect(chrome.webNavigation.getAllFrames).not.toHaveBeenCalled();
+      expect(scrapes()).toHaveLength(1);
+      expect(scrapes()[0][0]).toEqual(expect.objectContaining({ target: { tabId: 1 }, args: [true, false], injectImmediately: true }));
+    });
+
+    test('passive page and frame injections run immediately', async () => {
+      await loadBackgroundScript();
+      chrome.webNavigation.getAllFrames = jest.fn().mockResolvedValue([
+        { frameId: 0, parentFrameId: -1, url: PAGE },
+        { frameId: 3, parentFrameId: 0, url: PAGE },
+      ]);
+      const sendResponse = jest.fn();
+      jest.useRealTimers();
+
+      messageListener({ type: 'GET_PAGE_SOURCES' }, { tab: { id: 7, url: PAGE } }, sendResponse);
+      await poll(() => expect(sendResponse).toHaveBeenCalled());
+
+      expect(chrome.scripting.executeScript).toHaveBeenCalledWith(expect.objectContaining({ target: { tabId: 7 }, injectImmediately: true }));
+      expect(chrome.scripting.executeScript).toHaveBeenCalledWith(expect.objectContaining({ target: { tabId: 7, frameIds: [3] }, injectImmediately: true }));
+      delete chrome.webNavigation.getAllFrames;
     });
   });
 });

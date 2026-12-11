@@ -19,7 +19,8 @@ import {
   MAX_CONCURRENT_SCANS,
   REQUEST_DELAY_MS,
   OFFSCREEN_IDLE_TIMEOUT_MS,
-  DEBOUNCE_DELAY_MS
+  DEBOUNCE_DELAY_MS,
+  PASSIVE_LOAD_GRACE_MS
 } from './utils/constants.js'
 
 /**
@@ -115,6 +116,16 @@ async function checkBrowser() {
 
   browserNameCache = 'chrome';
   return browserNameCache;
+}
+
+/**
+ * Returns the path of an action icon as the current browser resolves it.
+ * Chrome resolves action icon paths against the worker file, Firefox against the manifest.
+ * @param {string} name The icon file name, e.g. 'icon-found-128.png'.
+ * @returns {Promise<string>}
+ */
+async function iconPath(name) {
+  return (await checkBrowser()) === 'firefox' ? `src/icons/${name}` : `icons/${name}`;
 }
 
 /**
@@ -458,14 +469,8 @@ async function getOrCreateOffscreenDocument() {
 async function setDisabledIconForTab(tabId) {
   if (!(await isValidTab(tabId))) return;
 
-  const browserName = await checkBrowser();
-  let iconsPath = 'icons';
-  if (browserName === 'firefox') {
-    iconsPath = 'src/icons';
-  }
-
   try {
-    chrome.action.setIcon({ tabId, path: `${iconsPath}/icon-scanning-128.png` });
+    chrome.action.setIcon({ tabId, path: await iconPath('icon-scanning-128.png') });
     chrome.action.setBadgeText({ tabId, text: 'OFF' });
     chrome.action.setBadgeBackgroundColor({ tabId, color: '#949494ff' });
     chrome.action.setTitle({ tabId, title: 'Scanning is turned off' });
@@ -486,14 +491,9 @@ async function setIconAndState(tabId, state) {
   if (!(await isValidTab(tabId))) {
     return;
   }
-  const browserName = await checkBrowser();
-  let iconsPath = 'icons'
-  if (browserName === 'firefox') {
-    iconsPath = 'src/icons'
-  }
   try {
     if (state === 'scanning') {
-      chrome.action.setIcon({ tabId, path: `${iconsPath}/icon-scanning-128.png` });
+      chrome.action.setIcon({ tabId, path: await iconPath('icon-scanning-128.png') });
       chrome.action.setTitle({ tabId, title: 'Passive scanning in progress...' });
       chrome.action.setBadgeText({ tabId, text: '...' });
       chrome.action.setBadgeBackgroundColor({ tabId, color: '#FDB813' });
@@ -504,11 +504,11 @@ async function setIconAndState(tabId, state) {
         await chrome.storage.local.set({ [pageKey]: { status: 'scanning', timestamp: Date.now() } });
       }
     } else if (state === 'unavailable') {
-      chrome.action.setIcon({ tabId, path: `${iconsPath}/icon-scanning-128.png` });
+      chrome.action.setIcon({ tabId, path: await iconPath('icon-scanning-128.png') });
       chrome.action.setTitle({ tabId, title: "This page can't be scanned" });
       chrome.action.setBadgeText({ tabId, text: '' });
     } else {
-      chrome.action.setIcon({ tabId, path: `${iconsPath}/icon-notfound-128.png` });
+      chrome.action.setIcon({ tabId, path: await iconPath('icon-notfound-128.png') });
       chrome.action.setTitle({ tabId, title: '' });
       chrome.action.setBadgeText({ tabId, text: '' });
     }
@@ -647,20 +647,14 @@ async function updateActionUI(tabId, findingsCount) {
     return;
   }
 
-  const browserName = await checkBrowser();
-  let iconsPath = 'icons'
-  if (browserName === 'firefox') {
-    iconsPath = 'src/icons'
-  }
-
   try {
     if (findingsCount > 0) {
-      await chrome.action.setIcon({ tabId, path: `${iconsPath}/icon-found-128.png` });
+      await chrome.action.setIcon({ tabId, path: await iconPath('icon-found-128.png') });
       await chrome.action.setBadgeText({ tabId, text: findingsCount.toString() });
       await chrome.action.setTitle({ tabId, title: `Found ${findingsCount} potential secrets` })
       await chrome.action.setBadgeBackgroundColor({ tabId, color: '#D92A2A' });
     } else {
-      await chrome.action.setIcon({ tabId, path: `${iconsPath}/icon-notfound-128.png` });
+      await chrome.action.setIcon({ tabId, path: await iconPath('icon-notfound-128.png') });
       await chrome.action.setBadgeText({ tabId, text: '' });
       await chrome.action.setTitle({ tabId, title: '' });
     }
@@ -690,8 +684,6 @@ async function updateActionUI(tabId, findingsCount) {
  *
  * - If cached results are found, it immediately restores the UI (icon, badge)
  * to reflect those findings and exits, preventing an unnecessary re-scan.
- * A brief delay is introduced to prevent potential UI flickering during
- * rapid page loads.
  *
  * - If no results are found, it sets the UI to a "scanning in progress" state
  * and updates the local storage, so the popup displays the correct status
@@ -718,7 +710,6 @@ async function setInitialLoadingState(tabId, tab = null) {
 
     if (storedData && storedData.status === 'complete') {
       const findingsCount = storedData.results ? storedData.results.length : 0;
-      await new Promise(r => setTimeout(r, 400));
       await updateActionUI(tabId, findingsCount);
       scannedPages.set(sessionCacheKey, { findingsCount });
       if (findingsCount == 0) {
@@ -731,13 +722,7 @@ async function setInitialLoadingState(tabId, tab = null) {
       return;
     }
 
-    const browserName = await checkBrowser();
-    let iconsPath = 'icons'
-    if (browserName === 'firefox') {
-      iconsPath = 'src/icons'
-    }
-
-    chrome.action.setIcon({ tabId, path: `${iconsPath}/icon-scanning-128.png` });
+    chrome.action.setIcon({ tabId, path: await iconPath('icon-scanning-128.png') });
     chrome.action.setBadgeText({ tabId, text: '...' });
     chrome.action.setBadgeBackgroundColor({ tabId, color: '#FDB813' });
     chrome.action.setTitle({ tabId, title: 'Page loading, preparing to scan...' });
@@ -1143,7 +1128,7 @@ function withTimeout(promise, ms) {
 /** Scrapes the top page and its collectable frames; only an unreadable top page throws. */
 async function collectPageSources(tabId, pageUrl, { includeTopHtml = true, deep = true } = {}) {
   const [topInjection, allFrames] = await Promise.all([
-    chrome.scripting.executeScript({ target: { tabId }, func: scrapePageContent, args: [includeTopHtml, deep] }),
+    chrome.scripting.executeScript({ target: { tabId }, func: scrapePageContent, args: [includeTopHtml, deep], injectImmediately: true }),
     deep ? Promise.resolve().then(() => chrome.webNavigation.getAllFrames({ tabId })).catch(() => null) : null,
   ]);
   const top = topInjection?.[0]?.result;
@@ -1155,7 +1140,7 @@ async function collectPageSources(tabId, pageUrl, { includeTopHtml = true, deep 
     ? classifyFrames(allFrames, pageUrl)
     : { collect: [], privateFrameUrls: [], otherFrameUrls: [] };
   const injections = await Promise.allSettled(listed.collect.map(frame => withTimeout(
-    chrome.scripting.executeScript({ target: { tabId, frameIds: [frame.frameId] }, func: scrapePageContent }),
+    chrome.scripting.executeScript({ target: { tabId, frameIds: [frame.frameId] }, func: scrapePageContent, injectImmediately: true }),
     MAX_FRAME_SCRAPE_TIME_MS
   )));
 
@@ -1233,6 +1218,13 @@ export function scrapePageContent(includeHtml = true, deep = true) {
 
 const debouncedTriggerPassiveScan = debounceByKey(triggerPassiveScan, DEBOUNCE_DELAY_MS);
 
+const debouncedLoadFallbackScan = debounceByKey(async (tabId, url) => {
+  const tab = await chrome.tabs.get(tabId).catch(() => null);
+  if (tab?.url === url) {
+    await triggerPassiveScan(tabId, false, tab);
+  }
+}, PASSIVE_LOAD_GRACE_MS);
+
 /**
  * Listens for tab updates to trigger the initial scanning process status.
  * It sets a "scanning" visual state when a page starts loading and
@@ -1261,6 +1253,17 @@ chrome.tabs.onUpdated.addListener(async (tabId, changeInfo, tab) => {
  * the event is for the main frame (`frameId === 0`) to avoid incorrectly
  * triggering new scans for every iframe that finishes loading on the page.
  */
+/**
+ * Re-applies the tab's badge state once the main document commits.
+ */
+chrome.webNavigation.onCommitted.addListener(async (details) => {
+  if (details.frameId !== 0) return;
+  if (!(await isScanningGloballyEnabled() && await isPassiveScanningEnabled())) {
+    return setDisabledIconForTab(details.tabId);
+  }
+  setInitialLoadingState(details.tabId);
+});
+
 chrome.webNavigation.onCompleted.addListener(async (details) => {
   if (!(await isScanningGloballyEnabled() && await isPassiveScanningEnabled())) return;
 
@@ -1270,6 +1273,19 @@ chrome.webNavigation.onCompleted.addListener(async (details) => {
   if (details.frameId === 0) {
     debouncedTriggerPassiveScan(details.tabId);
   }
+});
+
+/**
+ * Fallback for pages whose load event never fires (a hung iframe or request).
+ * Starts the passive scan a grace period after the main document is parsed.
+ */
+chrome.webNavigation.onDOMContentLoaded.addListener(async (details) => {
+  if (!(await isScanningGloballyEnabled() && await isPassiveScanningEnabled())) return;
+
+  if (!details || details.frameId !== 0 || !(await isScannable(details.url))) {
+    return;
+  }
+  debouncedLoadFallbackScan(details.tabId, details.url);
 });
 
 /**

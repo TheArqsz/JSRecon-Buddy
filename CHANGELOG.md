@@ -1,3 +1,10 @@
+## [1.20.11](https://github.com/TheArqsz/JSRecon-Buddy/compare/v1.20.10...v1.20.11) (2026-12-11)
+
+
+### Performance Improvements
+
+* **scan:** index line starts once per file ([c278428](https://github.com/TheArqsz/JSRecon-Buddy/commit/c278428682b1dd928b806d07f28c29854ee4958f))
+
 ## [1.20.10](https://github.com/TheArqsz/JSRecon-Buddy/compare/v1.20.9...v1.20.10) (2026-12-11)
 
 

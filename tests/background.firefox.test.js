@@ -69,7 +69,8 @@ describe('Firefox Worker Code Path', () => {
         onCompleted: { addListener: jest.fn(fn => { webNavigationListener = fn; }) },
         onDOMContentLoaded: { addListener: jest.fn() },
         onCommitted: { addListener: jest.fn() },
-        onHistoryStateUpdated: { addListener: jest.fn() }
+        onHistoryStateUpdated: { addListener: jest.fn() },
+        onReferenceFragmentUpdated: { addListener: jest.fn() }
       },
       offscreen: {
         createDocument: jest.fn().mockResolvedValue(),
@@ -170,7 +171,8 @@ describe('Firefox Worker Code Path', () => {
         onCompleted: { addListener: jest.fn(fn => { webNavigationListener = fn; }) },
         onDOMContentLoaded: { addListener: jest.fn() },
         onCommitted: { addListener: jest.fn() },
-        onHistoryStateUpdated: { addListener: jest.fn() }
+        onHistoryStateUpdated: { addListener: jest.fn() },
+        onReferenceFragmentUpdated: { addListener: jest.fn() }
       },
       offscreen: {
         createDocument: jest.fn().mockResolvedValue(),
@@ -294,7 +296,8 @@ describe('Firefox Worker Code Path', () => {
         onCompleted: { addListener: jest.fn(fn => { webNavigationListener = fn; }) },
         onDOMContentLoaded: { addListener: jest.fn() },
         onCommitted: { addListener: jest.fn() },
-        onHistoryStateUpdated: { addListener: jest.fn() }
+        onHistoryStateUpdated: { addListener: jest.fn() },
+        onReferenceFragmentUpdated: { addListener: jest.fn() }
       },
       offscreen: {
         createDocument: jest.fn().mockResolvedValue(),
@@ -452,7 +455,8 @@ describe('Firefox scan outcome storage', () => {
         onCompleted: { addListener: jest.fn(fn => { webNavigationListener = fn; }) },
         onDOMContentLoaded: { addListener: jest.fn() },
         onCommitted: { addListener: jest.fn() },
-        onHistoryStateUpdated: { addListener: jest.fn() }
+        onHistoryStateUpdated: { addListener: jest.fn() },
+        onReferenceFragmentUpdated: { addListener: jest.fn() }
       },
       offscreen: {
         createDocument: jest.fn().mockResolvedValue(),
@@ -739,7 +743,8 @@ describe('Firefox scan outcome storage', () => {
         onCompleted: { addListener: jest.fn() },
         onCommitted: { addListener: jest.fn(fn => { committedListener = fn; }) },
         onDOMContentLoaded: { addListener: jest.fn() },
-        onHistoryStateUpdated: { addListener: jest.fn() }
+        onHistoryStateUpdated: { addListener: jest.fn() },
+        onReferenceFragmentUpdated: { addListener: jest.fn() }
       },
       offscreen: { createDocument: jest.fn(), closeDocument: jest.fn(), hasDocument: jest.fn().mockResolvedValue(false) }
     };

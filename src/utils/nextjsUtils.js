@@ -24,8 +24,8 @@ export function extractNextJsData(htmlContent, pageUrl) {
       return { manifestUrl: null, buildId: null };
     }
 
-    const baseUrl = nextData.assetPrefix || new URL(pageUrl).origin;
-    const manifestUrl = `${baseUrl.replace(/\/$/, '')}/_next/static/${buildId}/_buildManifest.js`;
+    const baseUrl = new URL(nextData.assetPrefix || '/', pageUrl).href.replace(/\/$/, '');
+    const manifestUrl = `${baseUrl}/_next/static/${buildId}/_buildManifest.js`;
 
     return { manifestUrl, buildId };
   } catch (error) {

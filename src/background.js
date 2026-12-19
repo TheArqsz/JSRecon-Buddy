@@ -44,6 +44,7 @@ const scansInProgress = new Map();
  * @type {Set<number>}
  */
 const removedTabs = new Set();
+const closedTabScans = new Map();
 const pendingRescans = new Set();
 
 /**
@@ -1034,10 +1035,27 @@ async function runPassiveScan(collected, tabId, storageKey, sessionCacheKey, pre
     let scanFinished = false;
     let scanTimeoutId;
 
-    const failScan = async (message) => {
-      if (scanFinished) return;
+    const finishScan = () => {
       scanFinished = true;
       clearTimeout(scanTimeoutId);
+      const scans = closedTabScans.get(tabId);
+      scans.delete(cancelScan);
+      if (scans.size === 0) closedTabScans.delete(tabId);
+    };
+
+    const cancelScan = async () => {
+      if (scanFinished) return;
+      finishScan();
+      scanWorker.terminate();
+      console.log(`[JS Recon Buddy] Scan for closed tab ${tabId} was canceled. Discarding results.`);
+      removedTabs.delete(tabId);
+      clearStaleLocalCache(`source-viewer-${tabId}`, -1);
+      await endScanWithoutResult(storageKey, previousResult);
+    };
+
+    const failScan = async (message) => {
+      if (scanFinished) return;
+      finishScan();
       console.warn(`[JS Recon Buddy] Worker scan failed for tab ${tabId}:`, message);
       await discardFailedScan(tabId, storageKey, sessionCacheKey, previousResult).catch(() => { });
       scanWorker.terminate();
@@ -1050,19 +1068,18 @@ async function runPassiveScan(collected, tabId, storageKey, sessionCacheKey, pre
       scanTimeoutId.unref();
     }
 
+    if (!closedTabScans.has(tabId)) closedTabScans.set(tabId, new Set());
+    closedTabScans.get(tabId).add(cancelScan);
+    if (removedTabs.has(tabId)) {
+      await cancelScan();
+      return;
+    }
+
     scanWorker.onmessage = async (event) => {
       if (scanFinished) return;
       const response = event.data;
       if (response && response.status === 'success') {
-        scanFinished = true;
-        clearTimeout(scanTimeoutId);
-        if (removedTabs.has(tabId)) {
-          console.log(`[JS Recon Buddy] Scan for closed tab ${tabId} was canceled. Discarding results.`);
-          removedTabs.delete(tabId);
-          clearStaleLocalCache(`source-viewer-${tabId}`, -1);
-          await endScanWithoutResult(storageKey, previousResult);
-          return;
-        }
+        finishScan();
         const findings = response.data;
         scannedPages.set(sessionCacheKey, { findingsCount: findings.length });
         try {
@@ -1329,6 +1346,9 @@ chrome.tabs.onRemoved.addListener((tabId) => {
   scansInProgress.delete(tabId);
   pendingRescans.delete(tabId);
   removedTabs.add(tabId);
+  for (const cancelScan of [...(closedTabScans.get(tabId) ?? [])]) {
+    cancelScan();
+  }
 });
 
 chrome.runtime.onStartup.addListener(() => {

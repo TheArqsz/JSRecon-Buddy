@@ -127,4 +127,56 @@ describe('getPatterns', () => {
     expect(groups('a.href!=b')).toEqual([]);
     expect(groups('a.src<=b')).toEqual([]);
   });
+
+  describe('DOM XSS sink shapes', () => {
+    const loadSinkRules = async () => {
+      jest.unstable_mockModule('../../src/utils/rules.js', () => ({ secretRules: [] }));
+      const { getPatterns } = await import('../../src/utils/patterns.js');
+      return getPatterns([])['Potential DOM XSS Sinks'];
+    };
+    const findings = (rules, input) =>
+      rules.flatMap((rule) => [...input.matchAll(rule.regex)].map((m) => m[1]));
+
+    test.each([
+      ['el["innerHTML"]=x', 'innerHTML'],
+      ["el['outerHTML'] = x", 'outerHTML'],
+      ['el [ "src" ] += x', 'src'],
+      ["el [ 'outerHTML' ] = x", 'outerHTML'],
+      ["window [ 'location' ] = x", 'location'],
+      ["el['href']=x", 'href'],
+      ['el["innerHTML"]+=x', 'innerHTML'],
+      ['window.location=x', 'location'],
+      ['document.location = x', 'location'],
+      ['window["location"]=x', 'location'],
+      ['location=x', 'location'],
+      ['location = x', 'location'],
+      ['location += x', 'location'],
+      ['const a = 1; location = x', 'location'],
+      ['new Function(x)', 'Function'],
+      ['new Function (x)', 'Function'],
+      ["const f = new Function('a', b)", 'Function'],
+    ])('reports %s as %s', async (input, expected) => {
+      const rules = await loadSinkRules();
+      expect(findings(rules, input)).toEqual([expected]);
+    });
+
+    test.each([
+      'location==x',
+      'location===x',
+      'geolocation=x',
+      'Function(x)',
+      'new function(x)',
+      'el.innerHTML == x',
+      'history.listen(location => x)',
+      'const a = x.location;',
+      'if (x.location === y) {}',
+      'const location = useLocation()',
+      'let location = x',
+      'var location=x',
+      'const  location = x',
+    ])('does not report %s', async (input) => {
+      const rules = await loadSinkRules();
+      expect(findings(rules, input)).toEqual([]);
+    });
+  });
 });

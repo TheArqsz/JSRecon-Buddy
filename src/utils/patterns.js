@@ -64,7 +64,17 @@ export function getPatterns(parameters) {
     },
     "Potential DOM XSS Sinks": [
       {
-        regex: /\.(innerHTML\b|outerHTML\b|src\b|href\b|action\b|style\b|cssText\b)\s*\+?=(?!=)/gi,
+        regex: /(?:\.|\[\s*["'])(innerHTML|outerHTML|src|href|action|style|cssText|location)\b(?:["']\s*\])?\s*\+?=(?!=)/gi,
+        group: 1,
+        context: "snippet",
+      },
+      {
+        regex: /(?<![\w$.])(?<!\b(?:const|let|var)\s+)(location)\s*\+?=(?![=>])/g,
+        group: 1,
+        context: "snippet",
+      },
+      {
+        regex: /\bnew\s+(Function)\s*\(/g,
         group: 1,
         context: "snippet",
       },

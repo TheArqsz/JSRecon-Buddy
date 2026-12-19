@@ -303,7 +303,7 @@
                 });
               }
             } catch (e) {
-              console.warn('[JS Recon Buddy] Error parsing manifest in sandbox:', e);
+              console.warn('[JS Recon Buddy] Error parsing Next.js manifest:', e);
             }
           }
         }

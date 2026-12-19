@@ -16,7 +16,8 @@
     const { shannonEntropy, getLineAndColumn, getDOMAsText } = await import(
       chrome.runtime.getURL("src/utils/coreUtils.js")
     );
-    const { extractNextJsData, parseManifestWithString } = await import(chrome.runtime.getURL("src/utils/nextjsUtils.js"));
+    const { extractNextJsData, parseManifestWithString, parseManifestChunks, parseManifestRewrites } = await import(chrome.runtime.getURL("src/utils/nextjsUtils.js"));
+    const { NEXTJS_MAX_CHUNKS } = await import(chrome.runtime.getURL("src/utils/constants.js"));
     const {
       copyTextToClipboard,
       getCacheKey,
@@ -121,6 +122,44 @@
 
       const mainHTML = getDOMAsText();
       const { scripts: allScripts, externalScriptUrls, privateFrameUrls, otherFrameUrls } = await gatherScripts(mainHTML);
+
+      const { manifestUrl: nextManifestUrl } = extractNextJsData(mainHTML, window.location.href);
+      let nextManifest = null;
+      let nextChunkUrls = [];
+      if (nextManifestUrl) {
+        updateOverlayContent(
+          '<h2><span class="spinner"></span> Fetching Next.js manifest and chunks...</h2>'
+        );
+        try {
+          const manifestResponse = await chrome.runtime.sendMessage({
+            type: 'FETCH_NEXTJS_MANIFEST',
+            url: nextManifestUrl
+          });
+          if (manifestResponse && manifestResponse.status === 'success' && manifestResponse.data.length > 0) {
+            nextManifest = manifestResponse.data;
+            const { urls } = parseManifestChunks(nextManifest, nextManifestUrl, Infinity);
+            const knownUrls = new Set([...externalScriptUrls, ...allScripts.map((script) => script.source)].map((url) => {
+              try {
+                return new URL(url).href;
+              } catch {
+                return url;
+              }
+            }));
+            const newUrls = urls.filter((url) => !knownUrls.has(url));
+            const fetchUrls = newUrls.slice(0, NEXTJS_MAX_CHUNKS);
+            if (newUrls.length > fetchUrls.length) {
+              console.warn(`[JS Recon Buddy] Next.js manifest lists more than ${NEXTJS_MAX_CHUNKS} new chunks; skipped ${newUrls.length - fetchUrls.length}.`);
+            }
+            if (fetchUrls.length > 0) {
+              const chunks = await chrome.runtime.sendMessage({ type: 'FETCH_SCRIPTS', urls: fetchUrls });
+              allScripts.push(...(chunks ?? []).filter(Boolean));
+              nextChunkUrls = fetchUrls;
+            }
+          }
+        } catch (e) {
+          console.warn('[JS Recon Buddy] Error fetching Next.js chunks:', e);
+        }
+      }
 
       const progressBarHTML = `
         <div class="progress-container">
@@ -277,34 +316,27 @@
         }
 
         // Special handling for Next.js applications
-        const { manifestUrl } = extractNextJsData(mainHTML, window.location.href);
-        if (manifestUrl) {
-          progressText.textContent = `Verifying Next.JS manifest...`;
-          const response = await chrome.runtime.sendMessage({
-            type: 'FETCH_NEXTJS_MANIFEST',
-            url: manifestUrl
-          });
+        if (nextManifest) {
+          try {
+            contentMap[nextManifestUrl] = nextManifest;
+            const nextJsRoutes = await parseManifestWithString(nextManifest);
+            const nextJsRewrites = parseManifestRewrites(nextManifest);
+            const endpointPaths = [...nextJsRoutes, ...nextJsRewrites];
 
-          if (response && response.status === 'success' && response.data.length > 0) {
-            try {
-              contentMap[manifestUrl] = response.data;
-              const nextJsRoutes = await parseManifestWithString(response.data);
-
-              if (nextJsRoutes.length > 0) {
-                if (!results['Endpoints']) {
-                  results['Endpoints'] = new Map();
-                }
-                const endpointMap = results['Endpoints'];
-                nextJsRoutes.forEach(route => {
-                  const syntheticOccurrences = [{ source: manifestUrl, index: 0, line: 1, column: 1 }];
-                  if (!endpointMap.has(route)) {
-                    endpointMap.set(route, syntheticOccurrences);
-                  }
-                });
+            if (endpointPaths.length > 0) {
+              if (!results['Endpoints']) {
+                results['Endpoints'] = new Map();
               }
-            } catch (e) {
-              console.warn('[JS Recon Buddy] Error parsing Next.js manifest:', e);
+              const endpointMap = results['Endpoints'];
+              endpointPaths.forEach(route => {
+                const syntheticOccurrences = [{ source: nextManifestUrl, index: 0, line: 1, column: 1 }];
+                if (!endpointMap.has(route)) {
+                  endpointMap.set(route, syntheticOccurrences);
+                }
+              });
             }
+          } catch (e) {
+            console.warn('[JS Recon Buddy] Error parsing Next.js manifest:', e);
           }
         }
 
@@ -333,7 +365,7 @@
         const blockedUrls = new Set([
           ...(await chrome.runtime.sendMessage({
             type: 'CLASSIFY_URLS',
-            urls: [...externalScriptUrls, ...(results['Source Maps']?.keys() ?? []), ...(manifestUrl ? [manifestUrl] : [])]
+            urls: [...externalScriptUrls, ...nextChunkUrls, ...(results['Source Maps']?.keys() ?? []), ...(nextManifestUrl ? [nextManifestUrl] : [])]
           }) ?? []),
           ...privateFrameUrls,
         ]);

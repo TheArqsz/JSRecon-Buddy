@@ -367,11 +367,17 @@ function processFetchQueue() {
       }
 
       switch (responseType) {
-        case 'text':
+        case 'text': {
           if (!response.ok) {
+            console.warn(`[JS Recon Buddy] Skipped ${url}: HTTP ${response.status}`);
             return null;
           }
-          return readLimitedText(response, MAX_CONTENT_SIZE_BYTES);
+          const text = await readLimitedText(response, MAX_CONTENT_SIZE_BYTES);
+          if (text === null) {
+            console.warn(`[JS Recon Buddy] Skipped ${url}: larger than the content size limit`);
+          }
+          return text;
+        }
 
         case 'response':
           return response;

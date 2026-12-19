@@ -1,3 +1,22 @@
+## [1.22.0](https://github.com/TheArqsz/JSRecon-Buddy/compare/v1.21.0...v1.22.0) (2026-12-19)
+
+
+### Features
+
+* **nextjs:** scan route chunks and rewrites from the build manifest ([cf56cf9](https://github.com/TheArqsz/JSRecon-Buddy/commit/cf56cf955f556fb5d619f5f944f120a211cea9e3))
+* **patterns:** list private and local URLs found in code ([a17470a](https://github.com/TheArqsz/JSRecon-Buddy/commit/a17470a6578020a8ade8bbc119158789294b1974))
+
+
+### Bug Fixes
+
+* **background:** cancel the Firefox scan worker when its tab closes ([2961905](https://github.com/TheArqsz/JSRecon-Buddy/commit/29619053895b4604a629eede8bc259d040dc5c69))
+* **background:** log skipped script fetches ([e4d42d7](https://github.com/TheArqsz/JSRecon-Buddy/commit/e4d42d7d0f066850fd884439488949018c1a3e5e))
+* **background:** rescan when only the URL fragment changes ([ef62d36](https://github.com/TheArqsz/JSRecon-Buddy/commit/ef62d3655e71d06e7c673e410d7a132ea98a0f0c))
+* **nextjs:** resolve a protocol-relative asset prefix against the page URL ([b136351](https://github.com/TheArqsz/JSRecon-Buddy/commit/b136351215b20501f104edef1f7ddd89738783e3))
+* **patterns:** flag bracket, location and new Function DOM XSS sinks ([af1109b](https://github.com/TheArqsz/JSRecon-Buddy/commit/af1109bc55e0d532caf932484cee8aa03543306c))
+* **patterns:** match graphql as a path segment in URL literals ([d88bcd4](https://github.com/TheArqsz/JSRecon-Buddy/commit/d88bcd45cfa630f6ce02905e0e47c3e9c06a9979))
+* **scan:** stop at 1000 matches per rule ([2262e2c](https://github.com/TheArqsz/JSRecon-Buddy/commit/2262e2c3450e147d8a430c135b067ffef5fcae14))
+
 ## [1.21.0](https://github.com/TheArqsz/JSRecon-Buddy/compare/v1.20.12...v1.21.0) (2026-12-11)
 
 

@@ -179,4 +179,57 @@ describe('getPatterns', () => {
       expect(findings(rules, input)).toEqual([]);
     });
   });
+
+  describe('GraphQL endpoint rule', () => {
+    const loadGraphqlRule = async () => {
+      jest.unstable_mockModule('../../src/utils/rules.js', () => ({ secretRules: [] }));
+      const { getPatterns } = await import('../../src/utils/patterns.js');
+      return getPatterns([]).GraphQL[0];
+    };
+    const endpoints = (rule, input) => [...input.matchAll(rule.regex)].map((m) => m[2]);
+
+    test.each([
+      ['uri:"https://x.io/graphql/"', 'https://x.io/graphql/'],
+      ['uri:"/graphql/v1"', '/graphql/v1'],
+      ['fetch("/graphql")', '/graphql'],
+      ["const u = '/api/v1/graphql?x=1';", '/api/v1/graphql'],
+      ['`https://api.example.com/v1/graphql`', 'https://api.example.com/v1/graphql'],
+      ['"https://x.io:8443/a/b/graphql#top"', 'https://x.io:8443/a/b/graphql'],
+      ['"/v2/graphql"', '/v2/graphql'],
+    ])('reports %s as endpoint %s', async (input, expected) => {
+      const rule = await loadGraphqlRule();
+      expect(endpoints(rule, input)).toEqual([expected]);
+    });
+
+    test.each(['"/graphqlite"', '"/mygraphql"', '"graphql"', 'graphql/"'])(
+      'does not report %s',
+      async (input) => {
+        const rule = await loadGraphqlRule();
+        expect(endpoints(rule, input)).toEqual([]);
+      }
+    );
+
+    test('finishes quickly on a long unterminated path', async () => {
+      const rule = await loadGraphqlRule();
+      const input = `"${'/a'.repeat(25000)}`;
+      const start = performance.now();
+      endpoints(rule, input);
+      expect(performance.now() - start).toBeLessThan(200);
+    });
+
+    test('finishes quickly on a long unterminated repeated graphql path', async () => {
+      const rule = await loadGraphqlRule();
+      const input = `"${'/graphql'.repeat(6000)}`;
+      const start = performance.now();
+      endpoints(rule, input);
+      expect(performance.now() - start).toBeLessThan(200);
+    });
+
+    test('finishes quickly on a long run of quote characters', async () => {
+      const rule = await loadGraphqlRule();
+      const start = performance.now();
+      endpoints(rule, '"'.repeat(50000));
+      expect(performance.now() - start).toBeLessThan(200);
+    });
+  });
 });

@@ -108,7 +108,7 @@ export function getPatterns(parameters) {
     ],
     "GraphQL": [
       {
-        regex: /(["'`])((?:https?:\/\/[^"'\s]*)?(?:\/api)?(?:\/v\d+)?\/graphql)(?:\?[^"']*)?\1/g,
+        regex: /(["'`])((?:https?:\/\/[^\/"'`\s?#]+)?(?:\/(?!graphql(?![^\/"'`\s?#]))[^\/"'`\s?#]+)*\/graphql(?:\/[^\/"'`\s?#]+)*\/?)(?:[?#][^"'`]*)?\1/g,
         group: 2,
         context: "line",
       },

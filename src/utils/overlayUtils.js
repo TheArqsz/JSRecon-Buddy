@@ -67,7 +67,7 @@ export function decodeText(str) {
 export function getDomainInfo(hostname) {
   const ipRegex = /^((25[0-5]|(2[0-4]|1[0-9]|[1-9]|)[0-9])(\.(?!$)|$)){4}$/;
   if (ipRegex.test(hostname)) {
-    return { currentHostname: null, baseDomain: null };;
+    return { currentHostname: null, baseDomain: null };
   }
 
   const parts = hostname.split(".");

@@ -7,6 +7,8 @@ let tabActivatedListener;
 let webNavigationCompleteListener;
 let webNavigationDOMContentLoadedListener;
 let webNavigationCommittedListener;
+let webNavigationHistoryStateListener;
+let webNavigationFragmentListener;
 let tabRemovedListener;
 
 const PASSIVE_SCAN_RESULT_PREFIX = 'jsrb_passive_scan';
@@ -86,7 +88,16 @@ global.chrome = {
         webNavigationCommittedListener = listener;
       }),
     },
-    onHistoryStateUpdated: { addListener: jest.fn() },
+    onHistoryStateUpdated: {
+      addListener: jest.fn(listener => {
+        webNavigationHistoryStateListener = listener;
+      }),
+    },
+    onReferenceFragmentUpdated: {
+      addListener: jest.fn(listener => {
+        webNavigationFragmentListener = listener;
+      }),
+    },
   },
   storage: {
     local: {
@@ -1835,6 +1846,66 @@ describe('Background Script Logic', () => {
       await flush();
 
       expect(chrome.action.setIcon).toHaveBeenCalledWith({ tabId: 1, path: 'icons/icon-scanning-128.png' });
+    });
+  });
+
+  describe('In-page navigation (history state and fragment changes)', () => {
+    const PAGE = 'https://example.com/docs#intro';
+    const scrapes = () => chrome.scripting.executeScript.mock.calls
+      .filter(([options]) => options.func?.name === 'scrapePageContent' && options.target.tabId === 1);
+    const wait = (ms) => new Promise(resolve => setTimeout(resolve, ms));
+
+    beforeEach(() => {
+      jest.useRealTimers();
+      chrome.tabs.get.mockResolvedValue({ id: 1, url: PAGE });
+      chrome.scripting.executeScript.mockResolvedValue([{
+        result: { href: PAGE, html: '', inlineScripts: [], externalScripts: [] }
+      }]);
+      chrome.runtime.sendMessage.mockResolvedValue({ status: 'success', data: [] });
+    });
+
+    afterEach(() => {
+      chrome.scripting.executeScript.mockReset().mockResolvedValue();
+      chrome.runtime.sendMessage.mockReset();
+      chrome.tabs.get.mockResolvedValue({ id: 1, url: 'https://example.com' });
+    });
+
+    test('a fragment change in the main frame starts a passive scan', async () => {
+      await loadBackgroundScript();
+
+      await webNavigationFragmentListener({ tabId: 1, frameId: 0, url: PAGE });
+      await poll(() => expect(scrapes()).toHaveLength(1));
+    });
+
+    test('a history state change in the main frame still starts a passive scan', async () => {
+      await loadBackgroundScript();
+
+      await webNavigationHistoryStateListener({ tabId: 1, frameId: 0, url: PAGE });
+      await poll(() => expect(scrapes()).toHaveLength(1));
+    });
+
+    test('a fragment change in a subframe does not start a passive scan', async () => {
+      await loadBackgroundScript();
+
+      await webNavigationFragmentListener({ tabId: 1, frameId: 3, url: PAGE });
+      await wait(300);
+      expect(scrapes()).toHaveLength(0);
+    });
+
+    test('a fragment change on a non-scannable URL does not start a passive scan', async () => {
+      await loadBackgroundScript({ coreUtils: { isScannable: jest.fn().mockResolvedValue(false) } });
+
+      await webNavigationFragmentListener({ tabId: 1, frameId: 0, url: 'chrome://settings/#x' });
+      await wait(300);
+      expect(scrapes()).toHaveLength(0);
+    });
+
+    test('a fragment change does not start a passive scan when scanning is disabled', async () => {
+      await loadBackgroundScript({ coreUtils: { isScanningGloballyEnabled: jest.fn().mockResolvedValue(false) } });
+
+      await webNavigationFragmentListener({ tabId: 1, frameId: 0, url: PAGE });
+      await wait(300);
+      expect(scrapes()).toHaveLength(0);
     });
   });
 

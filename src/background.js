@@ -1322,9 +1322,11 @@ chrome.tabs.onActivated.addListener(async (activeInfo) => {
 });
 
 /**
- * Listens for client-side navigations in Single Page Applications (e.g., React, Angular).
+ * Starts a passive scan when the address changes without a load: client-side
+ * history changes in Single Page Applications (e.g., React, Angular), and
+ * fragment-only changes (location.hash, clicking <a href="#y">).
  */
-chrome.webNavigation.onHistoryStateUpdated.addListener(async (details) => {
+const handleInPageNavigation = async (details) => {
   if (!(await isScanningGloballyEnabled() && await isPassiveScanningEnabled())) return;
 
   if (!details || !(await isScannable(details.url))) {
@@ -1333,7 +1335,10 @@ chrome.webNavigation.onHistoryStateUpdated.addListener(async (details) => {
   if (details.frameId === 0) {
     debouncedTriggerPassiveScan(details.tabId);
   }
-});
+};
+
+chrome.webNavigation.onHistoryStateUpdated.addListener(handleInPageNavigation);
+chrome.webNavigation.onReferenceFragmentUpdated.addListener(handleInPageNavigation);
 
 /**
  * Cleans up the scanned pages set when a tab is closed to prevent memory leaks.

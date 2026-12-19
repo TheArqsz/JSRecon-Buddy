@@ -600,6 +600,108 @@ describe('Firefox scan outcome storage', () => {
     expect(store.get(KEY)?.status).not.toBe('scanning');
   });
 
+  describe('closing a tab during a Firefox scan', () => {
+    const flush = () => new Promise(resolve => setTimeout(resolve, 100));
+    let workers;
+
+    beforeEach(() => {
+      workers = [];
+      global.Worker = jest.fn(() => {
+        const created = { postMessage: jest.fn(), terminate: jest.fn(), onmessage: null, onerror: null };
+        workers.push(created);
+        return created;
+      });
+    });
+
+    test('terminates the worker of the closed tab and clears its timeout', async () => {
+      const setTimeoutSpy = jest.spyOn(global, 'setTimeout');
+      const clearTimeoutSpy = jest.spyOn(global, 'clearTimeout');
+      try {
+        await startScan();
+        const scanTimer = setTimeoutSpy.mock.calls.findIndex(([, ms]) => ms === 30000);
+        const timerId = setTimeoutSpy.mock.results[scanTimer].value;
+
+        removeTab(1);
+        await flush();
+
+        expect(workers[0].terminate).toHaveBeenCalledTimes(1);
+        expect(clearTimeoutSpy).toHaveBeenCalledWith(timerId);
+      } finally {
+        setTimeoutSpy.mockRestore();
+        clearTimeoutSpy.mockRestore();
+      }
+    });
+
+    test('ends the scan without a result when its tab closes', async () => {
+      await startScan();
+      expect(store.get(KEY)?.status).toBe('scanning');
+
+      removeTab(1);
+      await flush();
+
+      expect(store.has(KEY)).toBe(false);
+      expect(consoleSpy.log).toHaveBeenCalledWith(expect.stringContaining('Scan for closed tab 1 was canceled'));
+    });
+
+    test('ignores a late message from the terminated worker', async () => {
+      await startScan();
+      removeTab(1);
+      await flush();
+
+      await workers[0].onmessage({ data: { status: 'success', data: [{ id: 'late' }] } });
+      await flush();
+
+      expect(store.has(KEY)).toBe(false);
+    });
+
+    test('cancels a scan whose tab closed before its worker was created', async () => {
+      let releaseCollect;
+      global.chrome.scripting.executeScript.mockImplementationOnce(() => new Promise(resolve => {
+        releaseCollect = () => resolve([{ result: { html: '<html></html>', inlineScripts: [], externalScripts: [] } }]);
+      }));
+      await loadBackground();
+      await webNavigationListener({ tabId: 1, frameId: 0, url: PAGE });
+      await flush();
+      removeTab(1);
+      releaseCollect();
+      await flush();
+
+      expect(workers).toHaveLength(1);
+      expect(workers[0].postMessage).not.toHaveBeenCalled();
+      expect(workers[0].terminate).toHaveBeenCalledTimes(1);
+      expect(store.has(KEY)).toBe(false);
+    });
+
+    test('keeps the worker of another tab running', async () => {
+      await startScan();
+      pageUrl = PAGE2;
+      await webNavigationListener({ tabId: 2, frameId: 0, url: PAGE2 });
+      await flush();
+      expect(workers).toHaveLength(2);
+
+      removeTab(1);
+      await flush();
+
+      expect(workers[0].terminate).toHaveBeenCalledTimes(1);
+      expect(workers[1].terminate).not.toHaveBeenCalled();
+      expect(store.get(KEY2)?.status).toBe('scanning');
+    });
+
+    test('does not discard a later scan of the same tab id', async () => {
+      await startScan();
+      removeTab(1);
+      await flush();
+
+      pageUrl = PAGE;
+      await webNavigationListener({ tabId: 1, frameId: 0, url: PAGE });
+      await flush();
+      await workers[1].onmessage({ data: { status: 'success', data: [] } });
+      await flush();
+
+      expect(store.get(KEY)?.status).toBe('complete');
+    });
+  });
+
   test('Firefox: action icons are loaded from src/icons', async () => {
     let committedListener;
     global.browser = {

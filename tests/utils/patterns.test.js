@@ -232,4 +232,71 @@ describe('getPatterns', () => {
       expect(performance.now() - start).toBeLessThan(200);
     });
   });
+
+  describe('private URL endpoint rule', () => {
+    const loadPrivateUrlRule = async () => {
+      jest.unstable_mockModule('../../src/utils/rules.js', () => ({ secretRules: [] }));
+      const { getPatterns } = await import('../../src/utils/patterns.js');
+      return getPatterns([]).Endpoints.find((rule) => rule.ruleId === 'endpoint-private-url');
+    };
+    const urls = (rule, input) => [...input.matchAll(rule.regex)].map((m) => m[2]);
+
+    test.each([
+      ['"http://10.0.0.5/v1"', 'http://10.0.0.5/v1'],
+      ["'https://192.168.1.10:8080/api'", 'https://192.168.1.10:8080/api'],
+      ['"http://localhost:3000/x"', 'http://localhost:3000/x'],
+      ['"http://127.0.0.1/"', 'http://127.0.0.1/'],
+      ['`http://internal.corp.local/a`', 'http://internal.corp.local/a'],
+      ['"http://169.254.169.254/latest/meta-data"', 'http://169.254.169.254/latest/meta-data'],
+      ['"http://172.16.4.2/x?y=1"', 'http://172.16.4.2/x?y=1'],
+      ['"http://172.31.255.1"', 'http://172.31.255.1'],
+      ['"http://0.0.0.0:9000"', 'http://0.0.0.0:9000'],
+      ['"http://[::1]:8080/a"', 'http://[::1]:8080/a'],
+      ['"https://printer.lan/status"', 'https://printer.lan/status'],
+      ['"http://app.localhost:3000"', 'http://app.localhost:3000'],
+      ['"http://localhost"', 'http://localhost'],
+    ])('reports %s as %s', async (input, expected) => {
+      const rule = await loadPrivateUrlRule();
+      expect(urls(rule, input)).toEqual([expected]);
+    });
+
+    test.each([
+      '"https://8.8.8.8/dns"',
+      '"http://172.32.0.1/"',
+      '"http://192.169.0.1/"',
+      '"http://172.15.0.1/"',
+      '"http://notlocalhost.com/"',
+      '"http://localhost.evil.com/"',
+      '"http://evil.com/10.0.0.5"',
+      '"http://10.0.0.5.evil.com/"',
+      '"http://example.local.evil.com/"',
+      '"//10.0.0.5/x"',
+      '"/api/v1"',
+      'http://10.0.0.5/',
+    ])('does not report %s', async (input) => {
+      const rule = await loadPrivateUrlRule();
+      expect(urls(rule, input)).toEqual([]);
+    });
+
+    test('finishes quickly on a long unterminated host', async () => {
+      const rule = await loadPrivateUrlRule();
+      const start = performance.now();
+      urls(rule, `"http://${'a.'.repeat(25000)}`);
+      expect(performance.now() - start).toBeLessThan(200);
+    });
+
+    test('finishes quickly on a long run of private-looking octets', async () => {
+      const rule = await loadPrivateUrlRule();
+      const start = performance.now();
+      urls(rule, `"http://10.${'1.'.repeat(25000)}`);
+      expect(performance.now() - start).toBeLessThan(200);
+    });
+
+    test('finishes quickly on repeated quoted scheme prefixes', async () => {
+      const rule = await loadPrivateUrlRule();
+      const start = performance.now();
+      urls(rule, '"http://a'.repeat(10000));
+      expect(performance.now() - start).toBeLessThan(200);
+    });
+  });
 });

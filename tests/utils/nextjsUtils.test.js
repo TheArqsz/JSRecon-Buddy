@@ -129,4 +129,29 @@ describe('nextjsUtils.js', () => {
       String.prototype.matchAll = originalMatchAll;
     });
   });
+
+  describe('extractNextJsData assetPrefix resolution', () => {
+    const pageUrl = 'https://example.com/path/page';
+    const run = (assetPrefix) => extractNextJsData(
+      `<script id="__NEXT_DATA__" type="application/json">${JSON.stringify({ buildId: 'b1', assetPrefix })}</script>`,
+      pageUrl
+    ).manifestUrl;
+
+    test('keeps an absolute assetPrefix', () => {
+      expect(run('https://cdn.example.com/prefix/')).toBe('https://cdn.example.com/prefix/_next/static/b1/_buildManifest.js');
+    });
+
+    test('resolves a protocol-relative assetPrefix against the page URL', () => {
+      expect(run('//cdn.example.com/rc-36fc7167')).toBe('https://cdn.example.com/rc-36fc7167/_next/static/b1/_buildManifest.js');
+    });
+
+    test('resolves a path-relative assetPrefix against the page URL', () => {
+      expect(run('./assets')).toBe('https://example.com/path/assets/_next/static/b1/_buildManifest.js');
+    });
+
+    test('uses the page origin when assetPrefix is empty or missing', () => {
+      expect(run('')).toBe('https://example.com/_next/static/b1/_buildManifest.js');
+      expect(run(undefined)).toBe('https://example.com/_next/static/b1/_buildManifest.js');
+    });
+  });
 });

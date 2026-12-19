@@ -1,0 +1,15 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Fetch failures fixture</title>
+</head>
+<body>
+  <h1>Fetch failures fixture</h1>
+  <p>Two scripts load. One returns 404. One points at a refused port.</p>
+  <script src="app.js"></script>
+  <script src="vendor.js"></script>
+  <script src="missing.js"></script>
+  <script src="http://127.0.0.1:1/x.js"></script>
+</body>
+</html>

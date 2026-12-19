@@ -847,6 +847,73 @@ describe('Background Script Logic', () => {
       expect(mockResponse.text).not.toHaveBeenCalled();
     });
 
+    test('should warn with the status and URL when a text fetch is not OK', async () => {
+      await loadBackgroundScript();
+      const warn = jest.spyOn(console, 'warn').mockImplementation(() => {});
+      global.fetch.mockResolvedValue({ ok: false, status: 404, headers: { get: () => null }, text: jest.fn() });
+
+      const throttledFetch = (await import('../src/background.js')).throttledFetch;
+      const promise = throttledFetch('https://example.com/missing.js');
+      jest.runAllTimers();
+      const result = await promise;
+
+      expect(result).toBeNull();
+      expect(warn).toHaveBeenCalledWith('[JS Recon Buddy] Skipped https://example.com/missing.js: HTTP 404');
+      warn.mockRestore();
+    });
+
+    test('should warn with the URL when a text response exceeds the content-size cap', async () => {
+      await loadBackgroundScript();
+      const warn = jest.spyOn(console, 'warn').mockImplementation(() => {});
+      global.fetch.mockResolvedValue({
+        ok: true,
+        headers: {
+          get: (name) => (name.toLowerCase() === 'content-length' ? String(6 * 1024 * 1024) : null),
+        },
+        text: jest.fn(),
+      });
+
+      const throttledFetch = (await import('../src/background.js')).throttledFetch;
+      const promise = throttledFetch('https://example.com/huge.js');
+      jest.runAllTimers();
+      expect(await promise).toBeNull();
+
+      expect(warn).toHaveBeenCalledWith('[JS Recon Buddy] Skipped https://example.com/huge.js: larger than the content size limit');
+      warn.mockRestore();
+    });
+
+    test('should not warn when a text fetch succeeds', async () => {
+      await loadBackgroundScript();
+      const warn = jest.spyOn(console, 'warn').mockImplementation(() => {});
+      global.fetch.mockResolvedValue({ ok: true, headers: { get: () => null }, text: () => Promise.resolve('ok') });
+
+      const throttledFetch = (await import('../src/background.js')).throttledFetch;
+      const promise = throttledFetch('https://example.com/good.js');
+      jest.runAllTimers();
+      await promise;
+
+      expect(warn).not.toHaveBeenCalled();
+      warn.mockRestore();
+    });
+
+    test('should not warn for a HEAD request or a response-object request with a 404', async () => {
+      await loadBackgroundScript();
+      const warn = jest.spyOn(console, 'warn').mockImplementation(() => {});
+      const throttledFetch = (await import('../src/background.js')).throttledFetch;
+
+      global.fetch.mockResolvedValue({ ok: false, status: 404, headers: { get: () => null } });
+      const head = throttledFetch('https://example.com/check.map', { method: 'HEAD' });
+      jest.runAllTimers();
+      expect(await head).toBe(false);
+
+      const full = throttledFetch('https://example.com/other.map', { responseType: 'response' });
+      jest.runAllTimers();
+      expect((await full).status).toBe(404);
+
+      expect(warn).not.toHaveBeenCalled();
+      warn.mockRestore();
+    });
+
     test('should return the full response object when specified', async () => {
       await loadBackgroundScript();
       const mockResponse = { status: 404 };

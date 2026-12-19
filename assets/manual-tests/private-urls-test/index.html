@@ -1,0 +1,25 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Private URL Detection Test - JS Recon Buddy</title>
+</head>
+
+<body>
+    <h1>Private URL Detection Test</h1>
+    <p>Synthetic private and local URLs in an inline script and an external app.js. Expected under Endpoints &amp; Paths.</p>
+
+    <script>
+        const backendV1 = "http://10.0.0.5/v1";
+        const apiHost = 'https://192.168.1.10:8080/api';
+        const devServer = "http://localhost:3000/x";
+        const loopback = "http://127.0.0.1/";
+        const publicApi = "https://api.example.com/v2/items";
+        const notPrivate = "http://notlocalhost.com/";
+    </script>
+    <script src="app.js"></script>
+</body>
+
+</html>

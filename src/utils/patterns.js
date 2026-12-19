@@ -24,6 +24,13 @@ export function getPatterns(parameters) {
         context: "snippet",
       },
       {
+        // Absolute URLs whose host is localhost, a private/loopback/link-local IP, or a private name
+        ruleId: "endpoint-private-url",
+        regex: /(["'`])(https?:\/\/(?:localhost|10\.\d{1,3}\.\d{1,3}\.\d{1,3}|172\.(?:1[6-9]|2\d|3[01])\.\d{1,3}\.\d{1,3}|192\.168\.\d{1,3}\.\d{1,3}|127\.\d{1,3}\.\d{1,3}\.\d{1,3}|169\.254\.\d{1,3}\.\d{1,3}|0\.0\.0\.0|\[::1\]|[a-z0-9.-]+\.(?:local|internal|lan|corp|localhost))(?::\d{1,5})?(?:[\/?#][^"'`\s]*)?)\1/gi,
+        group: 2,
+        context: "snippet",
+      },
+      {
         ruleId: "endpoint-fetch-with-method",
         regex: /fetch\s*\(\s*["'`]([^"'`]+)["'`]\s*,\s*\{[^}]{0,200}?method\s*:\s*["'`](\w+)["'`]/gi,
         group: 1,

@@ -1,4 +1,4 @@
-import { describe, test, expect } from '@jest/globals';
+import { describe, test, expect, jest } from '@jest/globals';
 import { performScan } from '../../src/offscreen/scan-core.js';
 import { secretRules } from '../../src/utils/rules.js';
 
@@ -42,5 +42,35 @@ describe('performScan (passive, escape-aware)', () => {
     expect(finding.start).toBeUndefined();
     expect(content.slice(content.indexOf(KEY), content.indexOf(KEY) + KEY.length)).toBe(KEY);
     expect(finding.column).toBe(content.indexOf(KEY) + 1);
+  });
+});
+
+describe('performScan (per-rule match cap)', () => {
+  const tokenRule = { id: 'token', description: 'token', regex: /TOK\d{4}/g, group: 0 };
+  const tokens = (count) => Array.from({ length: count }, (_, i) => `TOK${String(i).padStart(4, '0')}`).join(' ');
+
+  test('keeps 1000 matches of one rule without a warning', async () => {
+    const warn = jest.spyOn(console, 'warn').mockImplementation(() => {});
+    try {
+      const findings = await performScan([{ source: 'app.js', content: tokens(1000), isTooLarge: false }], [tokenRule]);
+
+      expect(findings).toHaveLength(1000);
+      expect(warn.mock.calls.filter(([message]) => String(message).includes('exceeds max matches'))).toHaveLength(0);
+    } finally {
+      warn.mockRestore();
+    }
+  });
+
+  test('stops at 1000 matches of one rule and warns once', async () => {
+    const warn = jest.spyOn(console, 'warn').mockImplementation(() => {});
+    try {
+      const findings = await performScan([{ source: 'app.js', content: tokens(1001), isTooLarge: false }], [tokenRule]);
+
+      expect(findings).toHaveLength(1000);
+      const capWarnings = warn.mock.calls.filter(([message]) => String(message).includes('exceeds max matches'));
+      expect(capWarnings).toHaveLength(1);
+    } finally {
+      warn.mockRestore();
+    }
   });
 });

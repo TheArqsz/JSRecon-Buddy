@@ -71,3 +71,9 @@ export const MAX_FRAME_SCRAPE_TIME_MS = 3 * 1000;
  * @type {number}
  */
 export const PASSIVE_LOAD_GRACE_MS = 3 * 1000;
+
+/**
+ * @description The maximum number of Next.js script chunks fetched per on-demand scan.
+ * @type {number}
+ */
+export const NEXTJS_MAX_CHUNKS = 50;

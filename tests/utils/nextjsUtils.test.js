@@ -1,5 +1,5 @@
 import { jest, describe, beforeEach, test, expect } from '@jest/globals';
-import { extractNextJsData, parseManifestWithString } from '../../src/utils/nextjsUtils.js';
+import { extractNextJsData, parseManifestWithString, parseManifestChunks, parseManifestRewrites } from '../../src/utils/nextjsUtils.js';
 
 global.console = {
   ...console,
@@ -152,6 +152,121 @@ describe('nextjsUtils.js', () => {
     test('uses the page origin when assetPrefix is empty or missing', () => {
       expect(run('')).toBe('https://example.com/_next/static/b1/_buildManifest.js');
       expect(run(undefined)).toBe('https://example.com/_next/static/b1/_buildManifest.js');
+    });
+  });
+
+  describe('parseManifestChunks', () => {
+    const manifestUrl = 'https://example.com/_next/static/b1/_buildManifest.js';
+    const iifeManifest = `self.__BUILD_MANIFEST=function(s,c,e){return{__rewrites:{afterFiles:[],beforeFiles:[],fallback:[]},"/":[s,c,e,"static/chunks/pages/index-69c3.js"],"/about":["static/chunks/pages/about.js","static/css/app.css"],sortedPages:["/"]}}("static/chunks/framework-abc.js",'static/chunks/shared-1.js',"static/chunks/framework-abc.js")`;
+
+    test('collects chunk literals from an IIFE-shaped manifest in order and ignores CSS', () => {
+      const { urls, skipped } = parseManifestChunks(iifeManifest, manifestUrl, 50);
+      expect(urls).toEqual([
+        'https://example.com/_next/static/chunks/pages/index-69c3.js',
+        'https://example.com/_next/static/chunks/pages/about.js',
+        'https://example.com/_next/static/chunks/framework-abc.js',
+        'https://example.com/_next/static/chunks/shared-1.js',
+      ]);
+      expect(skipped).toBe(0);
+    });
+
+    test('parses the pretty-printed JSON shape', () => {
+      const manifestCode = 'self.__BUILD_MANIFEST = {\n  "/": [\n    "static/chunks/3tiqbuinc098l.js"\n  ],\n  "sortedPages": ["/"]\n};';
+      expect(parseManifestChunks(manifestCode, manifestUrl, 50).urls).toEqual([
+        'https://example.com/_next/static/chunks/3tiqbuinc098l.js',
+      ]);
+    });
+
+    test('derives the chunk base from a CDN prefix in the manifest URL', () => {
+      const cdnManifestUrl = 'https://cdn.example.net/prefix/_next/static/b1/_buildManifest.js';
+      const { urls } = parseManifestChunks('"static/chunks/a.js"', cdnManifestUrl, 50);
+      expect(urls).toEqual(['https://cdn.example.net/prefix/_next/static/chunks/a.js']);
+    });
+
+    test('rejects values that are not static relative .js paths', () => {
+      const manifestCode = [
+        '"/static/chunks/abs.js"',
+        '"//evil.example/static/x.js"',
+        '"../static/chunks/up.js"',
+        '"static/../../secret.js"',
+        '"https://evil.example/static/x.js"',
+        '"static/chunks/style.css"',
+        '"chunks/no-static-prefix.js"',
+        '"static/chunks/colon:name.js"',
+        '"static/chunks/ok.js"',
+      ].join(',');
+      expect(parseManifestChunks(manifestCode, manifestUrl, 50).urls).toEqual([
+        'https://example.com/_next/static/chunks/ok.js',
+      ]);
+    });
+
+    test('keeps catch-all route chunk names', () => {
+      const manifestCode = '"static/chunks/pages/[...slug]-abc123.js","static/chunks/pages/[[...path]]-def456.js"';
+      expect(parseManifestChunks(manifestCode, manifestUrl, 50).urls).toEqual([
+        'https://example.com/_next/static/chunks/pages/[...slug]-abc123.js',
+        'https://example.com/_next/static/chunks/pages/[[...path]]-def456.js',
+      ]);
+    });
+
+    test('skips the build and ssg manifests themselves', () => {
+      const manifestCode = '"static/chunks/_buildManifest.js","static/chunks/_ssgManifest.js","static/chunks/real.js"';
+      expect(parseManifestChunks(manifestCode, manifestUrl, 50).urls).toEqual([
+        'https://example.com/_next/static/chunks/real.js',
+      ]);
+    });
+
+    test('dedupes repeated chunks', () => {
+      const manifestCode = '"static/chunks/a.js","static/chunks/a.js","static/chunks/b.js"';
+      expect(parseManifestChunks(manifestCode, manifestUrl, 50).urls).toEqual([
+        'https://example.com/_next/static/chunks/a.js',
+        'https://example.com/_next/static/chunks/b.js',
+      ]);
+    });
+
+    test('caps the result and reports how many chunks were skipped', () => {
+      const manifestCode = ['a', 'b', 'c', 'd', 'e'].map((n) => `"static/chunks/${n}.js"`).join(',');
+      const { urls, skipped } = parseManifestChunks(manifestCode, manifestUrl, 3);
+      expect(urls).toHaveLength(3);
+      expect(urls[2]).toBe('https://example.com/_next/static/chunks/c.js');
+      expect(skipped).toBe(2);
+    });
+
+    test('returns nothing for a manifest without chunks', () => {
+      expect(parseManifestChunks('self.__BUILD_MANIFEST = {};', manifestUrl, 50)).toEqual({ urls: [], skipped: 0 });
+    });
+  });
+
+  describe('parseManifestRewrites', () => {
+    test('collects literal source and destination pairs', () => {
+      const manifestCode = 'afterFiles:[{has:f,source:"/healthcheck",destination:"/api/healthcheck"},{source:"/x/_next/:path+",destination:"/_next/:path+"}]';
+      expect(parseManifestRewrites(manifestCode)).toEqual([
+        '/healthcheck',
+        '/api/healthcheck',
+        '/x/_next/:path+',
+        '/_next/:path+',
+      ]);
+    });
+
+    test('ignores variables', () => {
+      expect(parseManifestRewrites('{has:f,source:z,destination:f}')).toEqual([]);
+    });
+
+    test('accepts the quoted-key form', () => {
+      expect(parseManifestRewrites('{"source": "/old", "destination": "/new"}')).toEqual(['/old', '/new']);
+    });
+
+    test('ignores values that are neither paths nor http(s) URLs', () => {
+      const manifestCode = '{source:"signup",destination:"javascript:alert(1)"},{source:"/a",destination:"mailto:x@example.com"}';
+      expect(parseManifestRewrites(manifestCode)).toEqual(['/a']);
+    });
+
+    test('keeps absolute http(s) destinations and dedupes', () => {
+      const manifestCode = '{source:"/a",destination:"https://api.example.com/a"},{source:"/a",destination:"https://api.example.com/a"}';
+      expect(parseManifestRewrites(manifestCode)).toEqual(['/a', 'https://api.example.com/a']);
+    });
+
+    test('does not match keys that only contain source or destination', () => {
+      expect(parseManifestRewrites('{resource:"/nope",redestination:"/nope"}')).toEqual([]);
     });
   });
 });

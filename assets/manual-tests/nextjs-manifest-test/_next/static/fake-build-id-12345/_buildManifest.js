@@ -1,16 +1,1 @@
-self.__BUILD_MANIFEST = {
-  "/": ["static/chunks/pages/index.js"],
-  "/404": ["static/chunks/pages/404.js"],
-  "/about-us": ["static/chunks/pages/about-us.js"],
-  "/admin/dashboard": ["static/chunks/pages/admin/dashboard.js"],
-  "/products/[slug]": ["static/chunks/pages/products/[slug].js"],
-  "/_app": ["static/chunks/pages/_app.js"],
-  "sortedPages": [
-    "/",
-    "/404",
-    "/about-us",
-    "/admin/dashboard",
-    "/products/[slug]",
-    "/_app"
-  ]
-};
+self.__BUILD_MANIFEST=function(s,t,e){return{__rewrites:{afterFiles:[{has:e,source:"/healthcheck",destination:"/api/healthcheck"},{has:e,source:"/legacy/:path*",destination:"/api/legacy/:path*"},{has:e,source:t,destination:e}],beforeFiles:[],fallback:[]},__routerFilterStatic:{numItems:0,errorRate:1e-4,numBits:0,numHashes:null,bitArray:[]},"/":[s,t,"static/chunks/pages/index-69c3.js"],"/404":[s,"static/chunks/pages/404.js"],"/about-us":[s,t,"static/chunks/pages/about-us.js"],"/admin/dashboard":[s,t,"static/chunks/pages/admin/dashboard.js","static/css/app.css"],"/products/[slug]":[s,"static/chunks/pages/products/[slug].js"],"/_app":[s,t,"static/chunks/pages/_app.js"],sortedPages:["/","/404","/about-us","/admin/dashboard","/products/[slug]","/_app"]}}("static/chunks/framework-abc.js","static/chunks/shared-xyz.js");

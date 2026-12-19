@@ -35,57 +35,6 @@ export function extractNextJsData(htmlContent, pageUrl) {
 }
 
 /**
- * FUTURE: This function is not used until the Firefox sandbox is implemented.
- *
- * Creates a sandboxed iframe to securely parse a Next.js manifest.
- * @param {string} manifestCode The raw JS code of the manifest file.
- * @returns {Promise<string[]>} A promise that resolves with an array of routes.
- *
-export function securelyParseManifest(manifestCode) {
-  return new Promise((resolve, reject) => {
-    const sandbox = document.createElement('iframe');
-    sandbox.src = chrome.runtime.getURL('src/utils/nextjs/nextjsSandbox.html');
-    sandbox.style.display = 'none';
-
-    const timeout = setTimeout(() => {
-      cleanup();
-      reject(new Error('Sandbox parsing timed out after 5 seconds.'));
-    }, 5000);
-
-    const messageListener = (event) => {
-      if (event.source !== sandbox.contentWindow) {
-        return;
-      }
-
-      cleanup();
-
-      if (event.data.status === 'success') {
-        resolve(event.data.data);
-      } else {
-        reject(new Error(event.data.message));
-      }
-    };
-
-    const cleanup = () => {
-      clearTimeout(timeout);
-      window.removeEventListener('message', messageListener);
-      if (document.body.contains(sandbox)) {
-        document.body.removeChild(sandbox);
-      }
-    };
-
-    window.addEventListener('message', messageListener);
-
-    sandbox.onload = () => {
-      sandbox.contentWindow.postMessage({ manifestCode }, '*');
-    };
-
-    document.body.appendChild(sandbox);
-  });
-}
-*/
-
-/**
  * Parses the JavaScript code of a _buildManifest.js file using a regular expression.
  *
  * @param {string} manifestCode The raw JavaScript code from the manifest file.

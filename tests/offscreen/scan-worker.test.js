@@ -172,7 +172,7 @@ describe('Firefox Scan Worker (match cap and rule isolation)', () => {
 
     const response = self.postMessage.mock.calls.at(-1)[0];
     expect(response.status).toBe('success');
-    expect(response.data).toHaveLength(1001);
+    expect(response.data).toHaveLength(1000);
   });
 
   test('a rule that throws does not stop later rules from reporting', async () => {

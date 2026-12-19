@@ -27,7 +27,7 @@ export async function performScan(allContentSources, secretRules) {
       try {
         const matches = matchAllWithTimeout(rule.regex, decoded.text);
         for (const match of matches) {
-          if (matchCount++ > MAX_MATCHES_PER_RULE) {
+          if (++matchCount > MAX_MATCHES_PER_RULE) {
             console.warn(`[JS Recon Buddy] Rule ${rule.id} exceeds max matches for ${source} - skipping remaining`);
             break;
           }
